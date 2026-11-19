@@ -1,0 +1,433 @@
+openapi: 3.0.3
+info:
+  title: LinguaChat Web App MVP API
+  version: 1.0.0
+  description: >
+    Hợp đồng REST API giữa React Frontend và NestJS Backend (Feature 002-webapp-mvp).
+    Quy ước chung: Toàn bộ JSON key dùng snake_case; Enum khớp 1-1 với data-model.md.
+servers:
+  - url: http://localhost:3000/api/v1
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        statusCode: { type: integer }
+        code: { type: string, example: "VALIDATION_ERROR" }
+        message: { type: string }
+
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/register:
+    post:
+      summary: Đăng ký tài khoản End User (Email + Mật khẩu)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, display_name, preferred_lang]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                display_name: { type: string, minLength: 1 }
+                preferred_lang: { type: string, example: "vi" }
+      responses:
+        "201": { description: Tạo tài khoản thành công, trả về access_token (JWT 7 ngày) và user }
+        "400": { description: Dữ liệu không hợp lệ (email sai, mật khẩu < 8 ký tự) }
+        "409": { description: Email đã tồn tại }
+
+  /auth/login:
+    post:
+      summary: Đăng nhập (Email + Mật khẩu)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200": { description: Thành công, trả về access_token (JWT 7 ngày) và user }
+        "400": { description: Thiếu hoặc sai định dạng đầu vào }
+        "401": { description: Sai mật khẩu hoặc email }
+        "403": { description: Tài khoản đang bị khóa (LOCKED) }
+
+  /auth/logout:
+    post:
+      summary: Đăng xuất phiên hiện tại
+      responses:
+        "200": { description: Đăng xuất thành công }
+        "401": { description: Chưa đăng nhập hoặc JWT hết hạn }
+
+  /users/me/preferences:
+    patch:
+      summary: End User đổi ngôn ngữ ưu tiên hoặc chế độ hiển thị (ORIGINAL/TRANSLATED/BOTH)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                preferred_lang: { type: string, example: "en" }
+                display_mode: { type: string, enum: [ORIGINAL, TRANSLATED, BOTH] }
+      responses:
+        "200": { description: Cập nhật thành công }
+        "400": { description: Ngôn ngữ bị tắt hoặc display_mode không hợp lệ }
+        "401": { description: Chưa đăng nhập }
+        "403": { description: Tài khoản đã bị khóa (LOCKED) }
+
+  /conversations:
+    get:
+      summary: Danh sách cuộc trò chuyện 1-1 & nhóm của user
+      responses:
+        "200": { description: Danh sách conversations }
+        "401": { description: Chưa đăng nhập }
+    post:
+      summary: Tạo phòng chat 1-1 (DIRECT) hoặc nhóm (GROUP)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, member_ids]
+              properties:
+                type: { type: string, enum: [DIRECT, GROUP] }
+                title: { type: string }
+                member_ids: { type: array, items: { type: string, format: uuid } }
+      responses:
+        "201": { description: Tạo phòng chat thành công }
+        "400": { description: DIRECT phải có đúng 2 thành viên hoặc dữ liệu không hợp lệ }
+
+  /conversations/{id}/members:
+    post:
+      summary: "[OWNER] Thêm thành viên mới vào phòng GROUP"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              properties:
+                user_id: { type: string, format: uuid }
+      responses:
+        "201": { description: Đã thêm thành viên (ghi nhận joined_at) }
+        "403": { description: Không phải OWNER của phòng GROUP }
+        "409": { description: Thành viên đã ở trong phòng }
+
+  /conversations/{id}/members/{user_id}:
+    delete:
+      summary: "[OWNER] Xóa thành viên khỏi phòng GROUP"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: user_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Đã xóa thành viên (cập nhật left_at) }
+        "403": { description: Không phải OWNER của phòng GROUP }
+
+  /conversations/{id}/messages:
+    get:
+      summary: Lấy lịch sử tin nhắn từ joined_at trở đi (kèm bản dịch theo preferred_lang)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: after
+          in: query
+          required: false
+          description: ISO timestamp dùng đồng bộ tin bỏ lỡ sau khi reconnect WebSocket
+          schema: { type: string, format: date-time }
+      responses:
+        "200": { description: Danh sách messages + translations + clarifications }
+        "403": { description: Người dùng không phải thành viên phòng chat này }
+
+  /translations/{id}/edit:
+    put:
+      summary: Thành viên phòng sửa trực tiếp bản dịch (HITL, last-write-wins)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_text]
+              properties:
+                new_text: { type: string, minLength: 1, maxLength: 5000 }
+                reason: { type: string, maxLength: 1000 }
+      responses:
+        "200": { description: Đã cập nhật bản dịch (engine=USER_EDIT), lưu translation_edits & Redis hitl }
+        "400": { description: new_text rỗng hoặc vượt 5000 ký tự }
+        "403": { description: Không phải thành viên của phòng chat chứa tin nhắn này }
+
+  /translations/{id}/retry:
+    post:
+      summary: Thử dịch lại khi bản dịch đang ở trạng thái FAILED (Nút "Thử dịch lại")
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Dịch lại thành công, trả về Translation đã cập nhật và phát socket translation_updated }
+        "403": { description: Không phải thành viên phòng }
+        "409": { description: Bản dịch không ở trạng thái FAILED }
+
+  /translations/{id}/rate:
+    post:
+      summary: Đánh giá bản dịch AI (1-5 sao, mỗi user 1 đánh giá/bản dịch)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score: { type: integer, minimum: 1, maximum: 5 }
+      responses:
+        "200": { description: Ghi nhận đánh giá thành công }
+        "400": { description: Điểm đánh giá không nằm trong 1..5 }
+        "403": { description: Không phải thành viên phòng }
+
+  /feedbacks:
+    post:
+      summary: Tạo phản hồi lỗi thuật ngữ chờ Admin duyệt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [translation_id, feedback_type, comment]
+              properties:
+                translation_id: { type: string, format: uuid }
+                feedback_type: { type: string, enum: [TERM_ERROR, WRONG_TRANSLATION, SUGGESTION] }
+                comment: { type: string, minLength: 1, maxLength: 1000 }
+                suggested_text: { type: string, maxLength: 1000 }
+      responses:
+        "201": { description: Tạo phản hồi ở trạng thái PENDING }
+        "400": { description: Nội dung rỗng hoặc vượt 1000 ký tự }
+        "403": { description: Không phải thành viên phòng }
+
+  /admin/users:
+    get:
+      summary: "[ADMIN] Xem danh sách tài khoản"
+      responses:
+        "200": { description: Danh sách users }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+
+  /admin/users/{id}:
+    patch:
+      summary: "[ADMIN] Phân quyền (USER/ADMIN) hoặc Khóa/Mở khóa tài khoản (chặn tự khóa/hạ quyền mình)"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [USER, ADMIN] }
+                status: { type: string, enum: [ACTIVE, LOCKED] }
+      responses:
+        "200": { description: Cập nhật thành công }
+        "400": { description: Không thể tự khóa/hạ quyền chính mình hoặc Admin ACTIVE cuối cùng }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+
+  /admin/glossary:
+    get:
+      summary: "[ADMIN] Danh sách thuật ngữ Glossary"
+      responses:
+        "200": { description: Danh sách glossary_entries + glossary_terms }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+    post:
+      summary: "[ADMIN] Thêm thuật ngữ mới vào Glossary"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain, terms]
+              properties:
+                domain: { type: string, enum: [AUTOMOTIVE, REAL_ESTATE, GENERAL] }
+                definition: { type: string }
+                terms:
+                  type: array
+                  items:
+                    type: object
+                    required: [lang, term]
+                    properties:
+                      lang: { type: string }
+                      term: { type: string }
+                      is_preferred: { type: boolean }
+      responses:
+        "201": { description: Tạo thuật ngữ ACTIVE và sinh embedding pgvector }
+        "400": { description: Thiếu thuật ngữ hoặc domain không hợp lệ }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+
+  /admin/glossary/{id}:
+    patch:
+      summary: "[ADMIN] Sửa thuật ngữ Glossary"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Cập nhật thành công }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+    delete:
+      summary: "[ADMIN] Xóa thuật ngữ Glossary"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Đã xóa }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+
+  /admin/feedbacks:
+    get:
+      summary: "[ADMIN] Danh sách phản hồi từ người dùng"
+      responses:
+        "200": { description: Danh sách feedbacks }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+
+  /admin/feedbacks/{id}/review:
+    patch:
+      summary: "[ADMIN] Duyệt phản hồi (APPROVED / REJECTED) trong 1 DB transaction"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [APPROVED, REJECTED] }
+                domain: { type: string, enum: [AUTOMOTIVE, REAL_ESTATE, GENERAL] }
+      responses:
+        "200": { description: Đã duyệt phản hồi và cập nhật Glossary nếu APPROVED }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+        "409": { description: Phản hồi không còn ở trạng thái PENDING }
+
+  /admin/metrics:
+    get:
+      summary: "[ADMIN] Bảng đo chất lượng dịch, hiệu năng & thống kê chi phí token"
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [7d, 30d, all], default: 7d }
+      responses:
+        "200":
+          description: Trả về số liệu (mặc định 0 hoặc null khi chưa có dữ liệu)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total_messages: { type: integer, example: 0 }
+                  cache_hit_rate: { type: number, example: 0 }
+                  latency_p95_ms: { type: number, example: 0 }
+                  avg_rating: { type: number, nullable: true }
+                  latest_bleu: { type: number, nullable: true }
+                  total_cost_usd: { type: number, example: 0 }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+
+  /admin/languages:
+    get:
+      summary: "[ADMIN] Danh sách ngôn ngữ hỗ trợ"
+      responses:
+        "200": { description: Danh sách languages }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+    post:
+      summary: "[ADMIN] Thêm hoặc bật/tắt ngôn ngữ hỗ trợ (Phase P3)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, is_enabled]
+              properties:
+                code: { type: string, example: "ja" }
+                name: { type: string, example: "Tiếng Nhật" }
+                is_enabled: { type: boolean }
+                stt_supported: { type: boolean, default: false }
+      responses:
+        "200": { description: Cập nhật thành công (nếu tắt ngôn ngữ đang dùng, lượt dịch mới tự fallback về en) }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+
+  /admin/agent-settings:
+    get:
+      summary: "[ADMIN] Xem cấu hình AI Agent hiện tại"
+      responses:
+        "200": { description: Danh sách agent_settings }
+        "403": { description: Chỉ ADMIN được phép truy cập }
+    patch:
+      summary: "[ADMIN] Sửa cài đặt AI Agent (Phase P3)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                llm_model: { type: string, example: "gpt-4o-mini" }
+                context_size: { type: integer, minimum: 1, maximum: 20 }
+                ambiguity_threshold: { type: number, minimum: 0.0, maximum: 1.0 }
+                token_budget: { type: number, exclusiveMinimum: 0 }
+      responses:
+        "200": { description: Cập nhật thành công }
+        "400": { description: Giá trị tham số nằm ngoài miền hợp lệ }
+        "403": { description: Chỉ ADMIN được phép truy cập }
