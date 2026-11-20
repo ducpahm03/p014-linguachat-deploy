@@ -15,10 +15,10 @@
 
 **Purpose**: Dựng khung dự án `backend/`, `frontend/` và hạ tầng PostgreSQL (`pgvector`) + Redis dùng chung.
 
-- [ ] T001 [FS] Cập nhật `docker-compose.yml` bổ sung service `postgres` (`pgvector/pgvector:pg16`), `redis` (`redis:7-alpine`) và mạng nội bộ trong `docker-compose.yml`
-- [ ] T002 [P] [BE] Khởi tạo dự án NestJS 10 + TypeScript + cài đặt `@nestjs/websockets`, `@nestjs/platform-socket.io`, `@nestjs/jwt`, `bcrypt`, `prisma`, `ioredis`, `class-validator` và cấu hình test runner **Jest + Supertest** trong `backend/package.json`
+- [x] T001 [FS] Cập nhật `docker-compose.yml` bổ sung service `postgres` (`pgvector/pgvector:pg16`), `redis` (`redis:7-alpine`) và mạng nội bộ trong `docker-compose.yml`
+- [x] T002 [P] [BE] Khởi tạo dự án NestJS 10 + TypeScript + cài đặt `@nestjs/websockets`, `@nestjs/platform-socket.io`, `@nestjs/jwt`, `@nestjs/swagger`, `nodemailer`, `bcrypt`, `prisma`, `ioredis`, `class-validator` và cấu hình test runner **Jest + Supertest** trong `backend/package.json` (kèm Swagger UI `/docs` trong `backend/src/main.ts`)
 - [ ] T003 [P] [FE] Khởi tạo dự án React 18 + Vite + TailwindCSS + `socket.io-client`, `axios`, `lucide-react`, `zustand` và cấu hình test runner **Vitest + React Testing Library** trong `frontend/package.json`
-- [ ] T004 [P] [FS] Tạo file mẫu biến môi trường `backend/.env.example` và `frontend/.env.example` khớp cổng `3000`, `5173`, `8000`
+- [x] T004 [P] [FS] Tạo file mẫu biến môi trường `backend/.env.example` và `frontend/.env.example` khớp cổng `3000`, `5173`, `8000`
 
 ---
 
@@ -28,11 +28,11 @@
 
 **⚠️ CRITICAL**: Không bắt đầu code User Story nào trước khi Phase 2 hoàn tất.
 
-- [ ] T005 [BE] Định nghĩa toàn bộ 18 bảng từ `data-model.md` (kèm extension `pgvector` cho `glossary_terms.embedding` và `conversation_memories.embedding`) trong `backend/prisma/schema.prisma`
-- [ ] T006 [BE] Chạy Prisma migration khởi tạo DB và viết seed script tạo `languages` (`vi`, `en`, `ja`), 4 `agent_settings` mặc định, 1 `ADMIN` (`admin@linguachat.local`) và 2 `USER` mẫu trong `backend/prisma/seed.ts`
-- [ ] T007 [P] [BE] Xây dựng `RedisService` quản lý kết nối `ioredis` và helper cho 4 loại key (`cache:`, `memory:`, `hitl:`, `state:` với TTL 30 phút) trong `backend/src/common/redis/redis.service.ts`
-- [ ] T008 [P] [BE] Xây dựng `AiBridgeClient` gọi `POST /internal/v1/process-message`, `/hitl-override` và `/glossary/embed` theo `contracts/ai-bridge.md` (đính kèm header `X-Internal-Secret`, timeout 3.0s & error handling) trong `backend/src/common/ai/ai-bridge.client.ts`
-- [ ] T009 [P] [BE] Cấu hình `ValidationPipe` toàn cục, `JwtAuthGuard` (check `jwt_blacklist:{jti}` & `LOCKED`), `RolesGuard` (`USER`/`ADMIN`), `@nestjs/throttler` Rate Limiting (`10/phút` login, `30/phút` gửi tin, `5/phút` retry) và Exception Filter trong `backend/src/common/guards/`
+- [x] T005 [BE] Định nghĩa toàn bộ 18 bảng từ `data-model.md` (kèm extension `pgvector` cho `glossary_terms.embedding` và `conversation_memories.embedding`) trong `backend/prisma/schema.prisma`
+- [ ] T006 [BE] Chạy Prisma migration khởi tạo DB và viết seed script tạo `languages` (`vi`, `en`, `ja`), 4 `agent_settings` mặc định, 1 `ADMIN` (`admin@linguachat.local`) và 2 `USER` mẫu trong `backend/prisma/seed.ts` *(Đã viết & type-check `seed.ts`; chờ bật Docker Desktop hoặc dán Cloud `DATABASE_URL` để chạy `prisma migrate dev` + `db seed`)*
+- [x] T007 [P] [BE] Xây dựng `RedisService` quản lý kết nối `ioredis` và helper cho 4 loại key (`cache:`, `memory:`, `hitl:`, `state:` với TTL 30 phút) trong `backend/src/common/redis/redis.service.ts`
+- [x] T008 [P] [BE] Xây dựng `AiBridgeClient` gọi `POST /internal/v1/process-message`, `/hitl-override` và `/glossary/embed` theo `contracts/ai-bridge.md` (đính kèm header `X-Internal-Secret`, timeout 3.0s & error handling) trong `backend/src/common/ai/ai-bridge.client.ts`
+- [x] T009 [P] [BE] Cấu hình `ValidationPipe` toàn cục, `JwtAuthGuard` (check `jwt_blacklist:{jti}` & `LOCKED`), `RolesGuard` (`USER`/`ADMIN`), `@nestjs/throttler` Rate Limiting (`10/phút` login, `30/phút` gửi tin, `5/phút` retry) và Exception Filter trong `backend/src/common/guards/`
 - [ ] T010 [P] [FE] Tạo Axios instance (tự động gắn JWT Bearer token, xử lý 401/403) và Zustand `useAuthStore` trong `frontend/src/api/client.ts` và `frontend/src/store/auth.store.ts`
 
 **Checkpoint**: Database 18 bảng sẵn sàng, Redis hoạt động, Auth Guard, Frontend API client và test runners (Jest/Vitest) đã sẵn sàng — **mở khóa chạy ĐỎ (Red) cho các task test từ Phase 3 trở đi**.
@@ -47,13 +47,13 @@
 
 ### Tests for US1 ⚠️ (Red → Green Gate)
 > **BẮT BUỘC (Constitution §II — Red → Green → Refactor):** Chạy `T011`, `T012` cho **ĐỎ (FAIL)** trước khi bắt đầu code `T013`–`T016`.
-- [ ] T011 [P] [US1] [BE] Viết test & chạy ĐỎ trước `T013`, `T014` phủ đủ `US1-1..US1-7` (`/auth/register`, email trùng, `LOCKED` `< 5s`, `preferences`, `/auth/logout` blacklist chỉ hủy phiên hiện tại giữ nguyên thiết bị khác, rate limit `10/phút`) trong `backend/test/auth.e2e-spec.ts`
-- [ ] T012 [P] [US1] [FE] Viết test & chạy ĐỎ trước `T015`, `T016` phủ `US1-1, US1-4, US1-5` (validation email/password ≥ 8, đổi `preferred_lang`/`display_mode`, đăng xuất) trong `frontend/src/pages/__tests__/Auth.test.tsx`
+- [x] T011 [P] [US1] [BE] Viết test (dùng Supertest + mock `PrismaService`/`RedisService`/`MailService`) & chạy ĐỎ trước `T013`, `T014` phủ đủ `US1-1..US1-7` & `FR-001a` (`/auth/register`, email trùng, `LOCKED` `< 5s`, `preferences`, `/auth/logout`, `/auth/forgot-password` & `/auth/reset-password`, rate limit `10/phút`) trong `backend/test/auth.e2e-spec.ts`
+- [ ] T012 [P] [US1] [FE] Viết test & chạy ĐỎ trước `T015`, `T016` phủ `US1-1, US1-4, US1-5` & `FR-001a` (validation email/password ≥ 8, form quên mật khẩu OTP, đổi `preferred_lang`/`display_mode`, đăng xuất) trong `frontend/src/pages/__tests__/Auth.test.tsx`
 
 ### Implementation for US1
-- [ ] T013 [US1] [BE] Xây dựng `AuthModule` (`register` băm `bcrypt` ≥ 10, `login` trả JWT 7 ngày gắn `jti`, kiểm tra `status === ACTIVE`, `logout` ghi `jwt_blacklist:{jti}` vào Redis & ngắt socket phiên đó) theo `contracts/openapi.yaml` trong `backend/src/auth/`
-- [ ] T014 [US1] [BE] Xây dựng `UsersModule` (`PATCH /users/me/preferences` cập nhật `preferred_lang` và `display_mode`) trong `backend/src/users/`
-- [ ] T015 [P] [US1] [FE] Tạo trang Đăng nhập & Đăng ký (`LoginPage`, `RegisterPage`) kèm chọn ngôn ngữ ưu tiên ban đầu trong `frontend/src/pages/`
+- [x] T013 [US1] [BE] Xây dựng `AuthModule` + `MailModule` (`register` băm `bcrypt` ≥ 10, `login` gắn `@Throttle` `10/phút`, `logout` ghi `jwt_blacklist:{jti}`, `forgot-password` gửi OTP 6 số qua `nodemailer`, `reset-password` và gắn `@ApiProperty` cho toàn bộ DTO) theo `contracts/openapi.yaml` trong `backend/src/auth/` và `backend/src/common/mail/`
+- [x] T014 [US1] [BE] Xây dựng `UsersModule` (`PATCH /users/me/preferences` kèm `@ApiPropertyOptional`) trong `backend/src/users/`
+- [ ] T015 [P] [US1] [FE] Tạo trang Đăng nhập, Đăng ký & Quên mật khẩu (`LoginPage`, `RegisterPage`, `ForgotPasswordPage` nhập OTP 6 số) kèm chọn ngôn ngữ ưu tiên ban đầu trong `frontend/src/pages/`
 - [ ] T016 [US1] [FE] Tạo thanh cài đặt cá nhân (chọn `preferred_lang`, `display_mode`, nút Đăng xuất) trong `frontend/src/components/chat/UserSettingsBar.tsx`
 
 **Checkpoint**: US1 chạy độc lập hoàn chỉnh.

@@ -20,7 +20,7 @@ Kiến trúc sử dụng mô hình **Polyglot Monorepo**:
 
 **Language/Version**: TypeScript 5.x (Node.js 20 LTS) cho `backend/` & `frontend/`; Python 3.11+ cho AI Service (`src/`).  
 **Primary Dependencies**:
-- *Backend (`backend/`)*: `@nestjs/core`, `@nestjs/websockets`, `@nestjs/platform-socket.io`, `@nestjs/jwt`, `bcrypt`, `prisma` / `@prisma/client`, `ioredis`, `class-validator`, `axios`.
+- *Backend (`backend/`)*: `@nestjs/core`, `@nestjs/websockets`, `@nestjs/platform-socket.io`, `@nestjs/jwt`, `@nestjs/swagger` (Swagger UI `/docs` kiểm thử API), `bcrypt`, `prisma` / `@prisma/client`, `ioredis`, `class-validator`, `axios`, `nodemailer` (gửi email OTP đặt lại mật khẩu `FR-001a`).
 - *Frontend (`frontend/`)*: `react`, `react-dom`, `vite`, `tailwindcss`, `socket.io-client`, `axios`, `lucide-react`, `zustand` (hoặc React Context).
 **Storage**: PostgreSQL 16 (bật extension `pgvector`, gồm 18 bảng từ `ERD.png`) + Redis 7 (In-memory cache & Ephemeral context TTL 30 phút).  
 **Testing**: Jest + Supertest (`backend/` unit & contract tests), Vitest + React Testing Library (`frontend/`).  
@@ -89,7 +89,7 @@ backend/                       # ⚙️ Backend Dev (NestJS + Prisma + Socket.io
 │   ├── hitl/                  # Translation edits, Ratings, Feedbacks, Clarifications
 │   ├── glossary/              # Admin Glossary CRUD & Feedback approval -> Glossary
 │   ├── admin/                 # Metrics/Token dashboard, Languages, AgentSettings
-│   └── common/                # Redis service, AI HTTP client, Guards, Filters
+│   └── common/                # Redis service, MailService (Nodemailer), AI HTTP client, Guards, Filters
 └── test/                      # Unit & E2E tests (Supertest)
 
 frontend/                      # 🎨 Frontend Dev (React + Vite + Tailwind)

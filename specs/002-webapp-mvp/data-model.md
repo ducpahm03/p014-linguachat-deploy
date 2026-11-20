@@ -116,3 +116,4 @@
 | **Hot HITL Override** | `hitl:{conversation_id}:{src}:{tgt}:{sha256}` | `{"translated_text": "...", "editor_id": "..."}` | Ưu tiên bản sửa trong 30 phút khi trùng toàn bộ câu gốc đã trim + phòng + cặp `src/tgt` (`FR-008`) |
 | **Temporal State** | `state:{conversation_id}:{thread_id}` | `{"subject": "...", "value": {...}, "cite": "msg_id"}` | Cache trạng thái quyết định mới nhất của luồng |
 | **JWT Blacklist** | `jwt_blacklist:{jti}` | `"revoked"` (TTL = thời gian còn lại của JWT) | Vô hiệu hóa ngay phiên đã đăng xuất trên thiết bị hiện tại (`FR-001`) |
+| **Password Reset OTP** | `pwd_reset:{email_sha256}` | `{"code_hash": "...", "attempts": 0}` (TTL 600s / 10 phút) | Lưu mã OTP 6 số đặt lại mật khẩu gửi qua email (`FR-001a`) |

@@ -147,6 +147,7 @@ Admin xem danh sách tài khoản (phân quyền `USER`/`ADMIN`, khóa/mở khó
 
 - **FR-000**: Hệ thống MUST có tối thiểu 2 vai trò: **End User (`USER`)** và **Admin (`ADMIN`)** (tài khoản Admin đầu tiên được tạo sẵn khi khởi tạo hệ thống). User chỉ được truy cập, gửi tin, sửa bản dịch và đánh giá trong các phòng chat mà mình là thành viên.
 - **FR-001**: Hệ thống MUST xác thực bằng **Email + Mật khẩu** (mật khẩu lưu dưới dạng mã hóa một chiều an toàn, không bao giờ lộ ra ngoài; phiên đăng nhập 7 ngày; tài khoản `LOCKED` bị chặn ngay ở thao tác kế tiếp trong `< 5s`). Đăng xuất MUST vô hiệu hóa ngay phiên hiện tại và ngắt các kết nối chat thuộc phiên đó; các phiên trên thiết bị khác MUST giữ nguyên. Google OAuth để dành cho giai đoạn sau MVP.
+- **FR-001a**: Hệ thống MUST hỗ trợ quy trình **Quên mật khẩu**: người dùng gửi email để nhận mã OTP 6 chữ số (hiệu lực 10 phút, giới hạn ≤ 5 lần yêu cầu/phút và tối đa 5 lần nhập sai OTP), sau đó nhập email + OTP + mật khẩu mới (≥ 8 ký tự) để đặt lại mật khẩu; yêu cầu gửi OTP luôn trả thông báo chung để tránh lộ email có tồn tại hay không.
 - **FR-002**: Mọi dữ liệu nhập đầu vào MUST được kiểm tra hợp lệ (tính theo số ký tự Unicode sau khi bỏ khoảng trắng hai đầu) và hiển thị dưới dạng văn bản thuần an toàn:
   - Email đúng định dạng chuẩn; mật khẩu tối thiểu 8 ký tự.
   - Nội dung tin nhắn văn bản và nội dung sửa bản dịch: `1..5000` ký tự.

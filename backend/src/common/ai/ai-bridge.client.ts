@@ -1,0 +1,107 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import axios, { AxiosInstance } from 'axios';
+
+export type TranslationSource = 'llm' | 'fallback' | 'cache' | 'user_edit';
+export type TranslationEngineName = 'LLM' | 'MT_FALLBACK' | 'CACHE' | 'USER_EDIT';
+
+export interface UnifiedMessageEvent {
+  platform: 'webapp' | 'extension_zalo' | 'extension_messenger' | 'discord';
+  trigger_mode: string;
+  room_id: string;
+  message_id: string;
+  sender_id: string;
+  sender_name: string;
+  input_type: 'text';
+  raw_content: string;
+  target_langs: string[];
+  recent_messages: string[];
+  callback_url: string;
+}
+
+export interface TranslationUsagePayload {
+  provider: string;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+}
+
+export interface UnifiedTranslationItem {
+  target_lang: string;
+  translated_text: string | null;
+  engine: TranslationEngineName;
+  source: TranslationSource;
+  model_name: string | null;
+  latency_ms: number;
+  status: 'OK' | 'FALLBACK' | 'FAILED';
+  glossary_term_ids: string[];
+  usage?: TranslationUsagePayload;
+}
+
+export interface UnifiedTranslationResult {
+  message_id: string;
+  detected_lang: string;
+  translations: UnifiedTranslationItem[];
+}
+
+export interface HitlOverrideRequest {
+  conversation_id: string;
+  source_lang: string;
+  target_lang: string;
+  original_text: string;
+  old_translation: string;
+  new_translation: string;
+}
+
+export interface HitlOverrideResponse {
+  cached: boolean;
+  redis_key: string;
+  ttl_seconds: number;
+}
+
+@Injectable()
+export class AiBridgeClient {
+  private readonly logger = new Logger(AiBridgeClient.name);
+  private readonly http: AxiosInstance;
+
+  constructor(private readonly configService: ConfigService) {
+    const baseURL = this.configService.get<string>('AI_SERVICE_URL', 'http://localhost:8000/internal/v1');
+    const internalSecret = this.configService.get<string>('INTERNAL_API_SECRET', '');
+
+    this.http = axios.create({
+      baseURL,
+      timeout: 3000, // 3.0s HTTP timeout per contracts/ai-bridge.md
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Secret': internalSecret,
+      },
+    });
+  }
+
+  async processMessage(event: UnifiedMessageEvent): Promise<UnifiedTranslationResult> {
+    if (!event.target_langs || event.target_langs.length === 0) {
+      return { message_id: event.message_id, detected_lang: 'und', translations: [] };
+    }
+
+    const { data } = await this.http.post<UnifiedTranslationResult>('/process-message', event);
+    return data;
+  }
+
+  async sendHitlOverride(payload: HitlOverrideRequest): Promise<HitlOverrideResponse> {
+    const { data } = await this.http.post<HitlOverrideResponse>('/hitl-override', payload);
+    return data;
+  }
+
+  async embedGlossaryTerm(termId: string, text: string): Promise<{ term_id: string; embedded: boolean }> {
+    try {
+      const { data } = await this.http.post<{ term_id: string; embedded: boolean }>('/glossary/embed', {
+        term_id: termId,
+        text,
+      });
+      return data;
+    } catch (error) {
+      this.logger.warn(`Failed to embed glossary term ${termId}: ${(error as Error).message}`);
+      return { term_id: termId, embedded: false };
+    }
+  }
+}
