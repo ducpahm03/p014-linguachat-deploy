@@ -2,7 +2,7 @@
 
 ## System Overview
 
-[Tóm tắt 2-3 câu về kiến trúc hệ thống]
+Đây ứng dụng chat cộng tác doanh nghiệp có AI Agent dịch tin nhắn đa ngôn ngữ ngay trong hội thoại, giữ bản gốc để người nhận có thể đối chiếu và chọn hiển thị theo tùy chọn ngôn ngữ của mình. Frontend dự kiến dùng ReactJS; backend dùng NodeJS và AI Agent hiện cấu hình OpenAI, với model phân loại. Thiết kế hướng tới truyền tin realtime và xử lý nội dung trong phiên người dùng; trong repo hiện tại, frontend mới có hướng dẫn khởi tạo, backend mới có API REST và agent mẫu, nên WebSocket, dịch thuật, glossary và memory hội thoại vẫn là các phần cần triển khai chứ chưa phải tính năng đang chạy.
 
 ## Architecture Diagram
 
@@ -74,12 +74,12 @@ graph LR
 
 ## Data Flow
 
-1. User gửi request từ Frontend
-2. API route nhận và validate input
-3. Agent xử lý qua LangGraph pipeline
-4. LLM generate response
-5. Tools thực thi actions (nếu cần)
-6. Response trả về Frontend
+1. Người dùng gửi tin nhắn trong cuộc trò chuyện. Frontend giữ nguyên nội dung gốc, đính kèm conversation/session ID và tùy chọn ngôn ngữ/hiển thị của người gửi; tin nhắn được chuyển tới backend qua kênh realtime.
+2. Backend chuyển nội dung cùng ngữ cảnh hội thoại cần thiết cho Agent; nội dung chỉ được xử lý trong phiên đã giải mã theo thiết kế bảo mật của sản phẩm.
+3. Agent dùng LLM để tự nhận diện ngôn ngữ và phân tích ý nghĩa trong mạch hội thoại, kể cả slang/viết tắt. Agent tách chủ đề/thread liên quan, tham chiếu các tin nhắn trước và trạng thái quyết định mới nhất để tránh dịch câu rời rạc hoặc dựa vào thông tin đã bị đính chính.
+4. Khi dịch, Agent tra glossary thuật ngữ ngành và memory của hội thoại để giữ cách dịch nhất quán. Nếu câu mơ hồ hoặc thiếu ngữ cảnh, agent hỏi lại người gửi thay vì đoán; nếu đủ thông tin, LLM tạo bản dịch sang ngôn ngữ đích theo tùy chọn của người nhận, đồng thời giữ nguyên bản gốc.
+5. Backend kiểm tra đầu ra, gắn thông tin ngôn ngữ/nguồn bản dịch và phát tin nhắn gốc cùng bản dịch tới các thành viên trong hội thoại. Mỗi người xem bản gốc, bản dịch hoặc cả hai theo tùy chọn cá nhân; thiết kế realtime có thể stream kết quả để giảm thời gian chờ.
+6. Người dùng có thể sửa bản dịch hoặc gửi phản hồi về thuật ngữ (human-in-the-loop). Agent dùng phản hồi để cập nhật glossary/memory phù hợp trong phạm vi được phép, không lưu dài hạn nội dung nhạy cảm; nội dung gửi đi và mọi thay đổi trạng thái công việc cần giữ dấu thời gian để người đọc theo dõi diễn tiến.
 
 ## Deployment Architecture
 
