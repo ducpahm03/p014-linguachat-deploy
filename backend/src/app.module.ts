@@ -5,6 +5,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AdminModule } from './admin/admin.module';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
 import { ChatModule } from './chat/chat.module';
@@ -54,6 +55,7 @@ import { UsersModule } from './users/users.module';
     ChatModule,
     HitlModule,
     GlossaryModule,
+    AdminModule,
   ],
   controllers: [AppController],
   providers: [

@@ -128,10 +128,10 @@
 
 ### Tests for US5 ⚠️ (Red → Green Gate)
 > **BẮT BUỘC (Constitution §II — Red → Green → Refactor):** Chạy `T035` cho **ĐỎ (FAIL)** trước khi code `T036`–`T038`.
-- [ ] T035 [P] [US5] [BE] Viết test & chạy ĐỎ trước `T036` phủ `US5-1, US5-2, US5-3, US5-4, US5-5` (`/admin/users/:id` chặn tự khóa/hạ quyền Admin cuối cùng, `/admin/metrics` lọc `7d/30d/all` & mặc định `0`/`N/A`, `/admin/languages` chặn tắt `en` `400`, `/admin/agent-settings` `context_size` `1..15`, chặn phát sinh phí khi đạt `50 USD`) trong `backend/test/admin.e2e-spec.ts`
+- [x] T035 [P] [US5] [BE] Viết test & chạy ĐỎ trước `T036` phủ `US5-1, US5-2, US5-3, US5-4, US5-5` (`/admin/users/:id` chặn tự khóa/hạ quyền Admin cuối cùng, `/admin/metrics` lọc `7d/30d/all` & mặc định `0`/`N/A`, `/admin/languages` chặn tắt `en` `400`, `/admin/agent-settings` `context_size` `1..15`, chặn phát sinh phí khi đạt `50 USD`) trong `backend/test/admin.e2e-spec.ts`
 
 ### Implementation for US5
-- [ ] T036 [US5] [BE] Xây dựng `AdminModule`: quản lý tài khoản (khóa/phân quyền, ngắt Socket user bị `LOCKED`), thống kê `/admin/metrics` từ `translations`/`llm_usage_logs`/`evaluation_runs`, CRUD `/admin/languages` (chặn tắt `en`) và `/admin/agent-settings` (`context_size` `1..15`) trong `backend/src/admin/`
+- [x] T036 [US5] [BE] Xây dựng `AdminModule`: quản lý tài khoản (khóa/phân quyền, ngắt Socket user bị `LOCKED`), thống kê `/admin/metrics` từ `translations`/`llm_usage_logs`/`evaluation_runs`, CRUD `/admin/languages` (chặn tắt `en`) và `/admin/agent-settings` (`context_size` `1..15`) trong `backend/src/admin/`
 - [ ] T037 [P] [US5] [FE] Xây dựng `MetricsDashboard` (bộ lọc `7d`/`30d`/`All`, Cache Hit %, P95 latency, chi phí USD, BLEU) trong `frontend/src/components/admin/MetricsDashboard.tsx`
 - [ ] T038 [P] [US5] [FE] Xây dựng `UserManagement` và `SystemSettings` (bật/tắt ngôn ngữ trừ `en` + 4 tham số AI Agent) trong `frontend/src/components/admin/`
 
