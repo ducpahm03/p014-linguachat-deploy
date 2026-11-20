@@ -7,13 +7,18 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
+import { ChatModule } from './chat/chat.module';
 import { AiBridgeModule } from './common/ai/ai-bridge.module';
+import { CleanupModule } from './common/cleanup/cleanup.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { JwtStrategy } from './common/guards/jwt.strategy';
 import { RolesGuard } from './common/guards/roles.guard';
 import { MailModule } from './common/mail/mail.module';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
+import { ConversationsModule } from './conversations/conversations.module';
+import { GlossaryModule } from './glossary/glossary.module';
+import { HitlModule } from './hitl/hitl.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -42,8 +47,13 @@ import { UsersModule } from './users/users.module';
     RedisModule,
     MailModule,
     AiBridgeModule,
+    CleanupModule,
     AuthModule,
     UsersModule,
+    ConversationsModule,
+    ChatModule,
+    HitlModule,
+    GlossaryModule,
   ],
   controllers: [AppController],
   providers: [
