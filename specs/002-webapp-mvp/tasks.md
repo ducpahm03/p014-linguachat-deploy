@@ -1,0 +1,156 @@
+# Tasks: Web App MVP & Admin Portal (LinguaChat)
+
+**Input**: Design documents from `/specs/002-webapp-mvp/`  
+**Prerequisites**: `plan.md`, `spec.md`, `research.md`, `data-model.md`, `contracts/`  
+**Format**: `- [ ] Txxx [P?] [Story?] [ROLE] Description (exact file path)`  
+**Role Tags**:
+- **`[BE]`**: Backend Dev (`backend/` — NestJS + Prisma + Socket.io + Redis)
+- **`[FE]`**: Frontend Dev (`frontend/` — React + Vite + TailwindCSS)
+- **`[FS]`**: Fullstack Dev (Docker, Env, Tích hợp đầu cuối, Deploy)
+- **`[AI]`**: AI Engineer (`src/` — Điểm nối cầu `ai-bridge.md` với `001-core-ai-engine`)
+
+---
+
+## Phase 1: Setup (Khởi tạo Monorepo & Hạ tầng)
+
+**Purpose**: Dựng khung dự án `backend/`, `frontend/` và hạ tầng PostgreSQL (`pgvector`) + Redis dùng chung.
+
+- [ ] T001 [FS] Cập nhật `docker-compose.yml` bổ sung service `postgres` (`pgvector/pgvector:pg16`), `redis` (`redis:7-alpine`) và mạng nội bộ trong `docker-compose.yml`
+- [ ] T002 [P] [BE] Khởi tạo dự án NestJS 10 + TypeScript + cài đặt `@nestjs/websockets`, `@nestjs/platform-socket.io`, `@nestjs/jwt`, `bcrypt`, `prisma`, `ioredis`, `class-validator` trong `backend/package.json`
+- [ ] T003 [P] [FE] Khởi tạo dự án React 18 + Vite + TailwindCSS + `socket.io-client`, `axios`, `lucide-react`, `zustand` trong `frontend/package.json`
+- [ ] T004 [P] [FS] Tạo file mẫu biến môi trường `backend/.env.example` và `frontend/.env.example` khớp cổng `3000`, `5173`, `8000`
+
+---
+
+## Phase 2: Foundational (Nền tảng Cốt lõi — Bắt buộc trước mọi User Story)
+
+**Purpose**: Database 18 bảng từ `ERD.png`, Seed data, Redis Service, JWT Auth Guard và Axios/Socket base client.
+
+**⚠️ CRITICAL**: Không bắt đầu code User Story nào trước khi Phase 2 hoàn tất.
+
+- [ ] T005 [BE] Định nghĩa toàn bộ 18 bảng từ `data-model.md` (kèm extension `pgvector` cho `glossary_terms.embedding` và `conversation_memories.embedding`) trong `backend/prisma/schema.prisma`
+- [ ] T006 [BE] Chạy Prisma migration khởi tạo DB và viết seed script tạo `languages` (`vi`, `en`, `ja`), 4 `agent_settings` mặc định, 1 `ADMIN` (`admin@linguachat.local`) và 2 `USER` mẫu trong `backend/prisma/seed.ts`
+- [ ] T007 [P] [BE] Xây dựng `RedisService` quản lý kết nối `ioredis` và helper cho 4 loại key (`cache:`, `memory:`, `hitl:`, `state:` với TTL 30 phút) trong `backend/src/common/redis/redis.service.ts`
+- [ ] T008 [P] [BE] Xây dựng `AiBridgeClient` gọi `POST /internal/v1/process-message`, `/hitl-override` và `/glossary/embed` theo `contracts/ai-bridge.md` (đính kèm header `X-Internal-Secret`, timeout 3.0s & error handling) trong `backend/src/common/ai/ai-bridge.client.ts`
+- [ ] T009 [P] [BE] Cấu hình `ValidationPipe` toàn cục, `JwtAuthGuard` (check `jwt_blacklist:{jti}` & `LOCKED`), `RolesGuard` (`USER`/`ADMIN`), `@nestjs/throttler` Rate Limiting (`10/phút` login, `30/phút` gửi tin, `5/phút` retry) và Exception Filter trong `backend/src/common/guards/`
+- [ ] T010 [P] [FE] Tạo Axios instance (tự động gắn JWT Bearer token, xử lý 401/403) và Zustand `useAuthStore` trong `frontend/src/api/client.ts` và `frontend/src/store/auth.store.ts`
+
+**Checkpoint**: Database 18 bảng sẵn sàng, Redis hoạt động, Auth Guard & Frontend API client sẵn sàng cho các User Story chạy song song.
+
+---
+
+## Phase 3: User Story 1 - Đăng ký, Đăng nhập & Thiết lập Ngôn ngữ Cá nhân (Priority: P1) 🎯 MVP
+
+**Goal**: Cho phép End User/Admin đăng ký, đăng nhập (JWT 7 ngày), đăng xuất, đổi `preferred_lang` và `display_mode` (`ORIGINAL`/`TRANSLATED`/`BOTH`).
+
+**Independent Test**: Đăng ký 2 tài khoản (`vi` & `en`), đăng nhập, đổi `display_mode`, thử đăng nhập tài khoản `LOCKED` (bị chặn), và đăng xuất.
+
+### Tests for US1 ⚠️
+- [ ] T011 [P] [US1] [BE] Viết integration test cho `/auth/register`, `/auth/login` (`bcrypt`, ẩn `password_hash`, `401/403 LOCKED`), `/auth/logout` (vô hiệu hóa phiên hiện tại qua Redis blacklist, giữ nguyên phiên thiết bị khác) và `/users/me/preferences` trong `backend/test/auth.e2e-spec.ts`
+- [ ] T012 [P] [US1] [FE] Viết unit test form Login/Register (validation email, password ≥ 8 ký tự) trong `frontend/src/pages/__tests__/Auth.test.tsx`
+
+### Implementation for US1
+- [ ] T013 [US1] [BE] Xây dựng `AuthModule` (`register` băm `bcrypt` ≥ 10, `login` trả JWT 7 ngày gắn `jti`, kiểm tra `status === ACTIVE`, `logout` ghi `jwt_blacklist:{jti}` vào Redis & ngắt socket phiên đó) theo `contracts/openapi.yaml` trong `backend/src/auth/`
+- [ ] T014 [US1] [BE] Xây dựng `UsersModule` (`PATCH /users/me/preferences` cập nhật `preferred_lang` và `display_mode`) trong `backend/src/users/`
+- [ ] T015 [P] [US1] [FE] Tạo trang Đăng nhập & Đăng ký (`LoginPage`, `RegisterPage`) kèm chọn ngôn ngữ ưu tiên ban đầu trong `frontend/src/pages/`
+- [ ] T016 [US1] [FE] Tạo thanh cài đặt cá nhân (chọn `preferred_lang`, `display_mode`, nút Đăng xuất) trong `frontend/src/components/chat/UserSettingsBar.tsx`
+
+**Checkpoint**: US1 chạy độc lập hoàn chỉnh.
+
+---
+
+## Phase 4: User Story 2 - Nhắn tin 1-1 & Nhóm Realtime với Dịch Song Ngữ & Toggle Gốc/Dịch (Priority: P1) 🎯 MVP
+
+**Goal**: Chat 1-1/nhóm realtime qua Socket.io, check Redis Cache (`< 10ms`), gọi AI Bridge khi miss, kích hoạt `MT_FALLBACK` khi lỗi, hiển thị nhãn nguồn (`LLM`/`CACHE`/`FALLBACK`) và nút Toggle gốc/dịch theo thứ tự ưu tiên (`Toggle > Phòng > Cá nhân`).
+
+**Independent Test**: Mở 2 trình duyệt (`vi` & `en`), tạo phòng chat, gửi tin mới và tin lặp lại, bấm Toggle gốc/dịch, kiểm tra chặn user ngoài phòng (`403`).
+
+### Tests for US2 ⚠️
+- [ ] T017 [P] [US2] [BE] Viết contract/integration test cho `ConversationsController` (tạo phòng `DIRECT`/`GROUP`, chặn non-member `403`, lấy lịch sử từ `joined_at`) trong `backend/test/conversations.e2e-spec.ts`
+- [ ] T018 [P] [US2] [BE] Viết unit test cho `ChatGateway`, `TokenBudgetService` (chặn dịch mới/fallback/retry khi hết ngân sách 50 USD), và `CleanupService` (xóa dữ liệu hết hạn `expires_at` 30 ngày, giữ glossary & số liệu ẩn danh) trong `backend/src/chat/chat.gateway.spec.ts`
+- [ ] T019 [P] [US2] [FE] Viết component test cho `MessageBubble` (Toggle gốc/dịch bằng click & phím Enter, hiển thị nhãn `LLM`/`CACHE`/`FALLBACK`/`FAILED` + nút Thử lại + thông báo hết ngân sách) trong `frontend/src/components/chat/__tests__/MessageBubble.test.tsx`
+
+### Implementation for US2
+- [ ] T020 [US2] [BE] Xây dựng `ConversationsModule` (`GET/POST /conversations`, `POST/DELETE /conversations/:id/members`, `GET /conversations/:id/messages` lọc từ `joined_at` trở đi & check membership `403`) trong `backend/src/conversations/`
+- [ ] T021 [US2] [BE] Xây dựng `ChatGateway` (`/ws/chat` Socket.io: check `jwt_blacklist` & `LOCKED`, `join_conversation`, `send_message`, check `hitl:` & `cache:`, check `TokenBudgetService` trước khi gọi `AiBridgeClient`, phát `message_created` & `message_translated`) trong `backend/src/chat/chat.gateway.ts`
+- [ ] T022 [US2] [BE] Xây dựng `POST /translations/:id/retry` (check `FAILED`, `TokenBudgetService` & rate limit 5/phút) và endpoint callback nội bộ `POST /internal/v1/ai-post-analysis` (bảo vệ bằng `X-Internal-Secret`) trong `backend/src/chat/internal-ai.controller.ts`
+- [ ] T023 [P] [US2] [FE] Xây dựng Socket.io client hook (auto-reconnect, đồng bộ lại qua `after` & chống trùng `client_temp_id`, xử lý `error_event: LOCKED`) trong `frontend/src/socket/useChatSocket.ts`
+- [ ] T024 [US2] [FE] Xây dựng `RoomList` & Modal tạo phòng chat 1-1/Nhóm trong `frontend/src/components/chat/RoomList.tsx`
+- [ ] T025 [US2] [FE] Xây dựng `MessageBubble` (ưu tiên `Toggle > Phòng > Cá nhân`, nhãn chữ+màu `LLM`/`CACHE`/`FALLBACK`, trạng thái `FAILED` + nút "Thử dịch lại", thông báo hết ngân sách AI, render văn bản thuần chống XSS, hỗ trợ phím `Tab`/`Enter`) trong `frontend/src/components/chat/MessageBubble.tsx`
+- [ ] T026 [US2] [FS] Viết API/luồng cầu nối tối thiểu phía Python (`POST /internal/v1/process-message` kèm kiểm tra `X-Internal-Secret`) khớp `contracts/ai-bridge.md` để test thông luồng MVP trong `src/api/routes.py`
+- [ ] T043 [P] [US2] [BE] Xây dựng `TokenBudgetService` kiểm tra tổng chi phí từ `llm_usage_logs` so với `agent_settings.token_budget` (mặc định 50 USD, không tự reset) để chặn lượt dịch/fallback/retry phát sinh phí khi hết ngân sách (`FR-014`) trong `backend/src/common/ai/token-budget.service.ts`
+- [ ] T044 [P] [US2] [BE] Xây dựng `CleanupService` (`@Cron` hàng ngày) xóa tin nhắn, audio, bản dịch và nội dung hội thoại quá hạn `expires_at` (30 ngày) nhưng giữ lại số liệu tổng hợp ẩn danh và glossary đã duyệt (`FR-013`) trong `backend/src/common/cleanup/cleanup.service.ts`
+
+**Checkpoint**: Hoàn thành toàn bộ Core MVP Chat Realtime! Có thể demo end-to-end 2 trình duyệt chat song ngữ.
+
+---
+
+## Phase 5: User Story 3 - Human-in-the-Loop: Sửa Bản Dịch, Phản Hồi, Đánh Giá & Làm Rõ Câu Tối Nghĩa (Priority: P2)
+
+**Goal**: Cho phép thành viên phòng sửa trực tiếp bản dịch (`last-write-wins` + Redis hot override `hitl:`), gửi Feedback `PENDING`, đánh giá 1–5 sao, và chọn/trả lời Clarification Chip.
+
+### Tests for US3 ⚠️
+- [ ] T027 [P] [US3] [BE] Viết test cho `PUT /translations/:id/edit`, `POST /translations/:id/rate` (1–5), `POST /feedbacks` và chặn user ngoài phòng trong `backend/test/hitl.e2e-spec.ts`
+
+### Implementation for US3
+- [ ] T028 [US3] [BE] Xây dựng `HitlModule` xử lý `edit_translation` (lưu `translation_edits`, ghi Redis `hitl:`, phát Socket `translation_updated`), `rate_translation` (Unique), `create_feedback` (`PENDING`) và `resolve_clarification` trong `backend/src/hitl/`
+- [ ] T029 [P] [US3] [FE] Tạo `EditTranslationModal` (validation `1..5000` ký tự), `StarRating` (1–5) và `FeedbackModal` (`1..1000` ký tự) trong `frontend/src/components/hitl/`
+- [ ] T030 [US3] [FE] Tạo `ClarificationChip` gắn dưới tin nhắn tối nghĩa cho phép chọn phương án hoặc nhập câu làm rõ trong `frontend/src/components/chat/ClarificationChip.tsx`
+
+**Checkpoint**: Vòng lặp HITL hoạt động đầy đủ từ UI tới Redis & DB.
+
+---
+
+## Phase 6: User Story 4 - Quản Trị Glossary & Duyệt Phản Hồi (Admin) (Priority: P2)
+
+**Goal**: Admin CRUD thuật ngữ chuyên ngành (`AUTOMOTIVE`/`REAL_ESTATE`/`GENERAL`), sinh vector `pgvector` qua AI Bridge, và duyệt Feedback thành Glossary trong 1 transaction an toàn.
+
+### Tests for US4 ⚠️
+- [ ] T031 [P] [US4] [BE] Viết test cho Admin Glossary CRUD, duyệt Feedback trong 1 transaction (test `409` khi duyệt lại, `403` cho role `USER`) trong `backend/test/glossary.e2e-spec.ts`
+
+### Implementation for US4
+- [ ] T032 [US4] [BE] Xây dựng `GlossaryModule` (`/admin/glossary` CRUD + gọi `AiBridgeClient.embedTerm`) và `/admin/feedbacks/:id/review` (dùng `prisma.$transaction` cập nhật `APPROVED` + tạo Glossary, chặn `409` nếu không phải `PENDING`) trong `backend/src/glossary/`
+- [ ] T033 [P] [US4] [FE] Xây dựng `GlossaryManager` (bảng thuật ngữ, lọc theo domain, form thêm/sửa/xóa) trong `frontend/src/components/admin/GlossaryManager.tsx`
+- [ ] T034 [US4] [FE] Xây dựng `FeedbackQueue` (danh sách `PENDING`, nút Chấp thuận/Từ chối) trong `frontend/src/components/admin/FeedbackQueue.tsx`
+
+**Checkpoint**: Admin Portal phần Glossary & HITL Review sẵn sàng sử dụng lâu dài.
+
+---
+
+## Phase 7: User Story 5 - Quản Trị Tài Khoản, Cấu Hình & Dashboard Chất Lượng / Chi Phí (Priority: P3)
+
+**Goal**: Admin quản lý user (cấm tự khóa/hạ quyền mình), xem Dashboard metrics (`7d`/`30d`/`All`, mặc định `0`/`N/A`), cấu hình cơ bản `languages` & `agent_settings` (và bổ sung Voice message P2 nếu kịp cuối Tuần 4).
+
+### Tests for US5 ⚠️
+- [ ] T035 [P] [US5] [BE] Viết test cho `/admin/users/:id` (chặn tự khóa/hạ quyền Admin cuối cùng), `/admin/metrics` và `/admin/agent-settings` validation trong `backend/test/admin.e2e-spec.ts`
+
+### Implementation for US5
+- [ ] T036 [US5] [BE] Xây dựng `AdminModule`: quản lý tài khoản (khóa/phân quyền, ngắt Socket user bị `LOCKED`), thống kê `/admin/metrics` từ `translations`/`llm_usage_logs`/`evaluation_runs`, CRUD `/admin/languages` và `/admin/agent-settings` trong `backend/src/admin/`
+- [ ] T037 [P] [US5] [FE] Xây dựng `MetricsDashboard` (bộ lọc `7d`/`30d`/`All`, Cache Hit %, P95 latency, chi phí USD, BLEU) trong `frontend/src/components/admin/MetricsDashboard.tsx`
+- [ ] T038 [P] [US5] [FE] Xây dựng `UserManagement` và `SystemSettings` (ngôn ngữ + 4 tham số AI Agent) trong `frontend/src/components/admin/`
+- [ ] T039 [P] [US5] [FS] *(P2 Cuối Tuần 4)* Bổ sung nút ghi âm Voice (`.webm`/`.ogg`, ≤ 60s / 5MB, xử lý từ chối quyền Micro) trên FE + upload audio đẩy qua `AiBridgeClient` trong `frontend/src/components/chat/VoiceRecorder.tsx` và `backend/src/chat/`
+
+---
+
+## Phase 8: Polish, Tích hợp & Deploy MVP
+
+**Purpose**: Kiểm thử tải nhẹ, kiểm tra bảo mật, deploy lên Cloud phục vụ demo Tuần 4.
+
+- [ ] T040 [FS] Chạy toàn bộ test suite (`backend` Jest + `frontend` Vitest) và kịch bản smoke test trong `specs/002-webapp-mvp/quickstart.md`
+- [ ] T041 [FS] Viết `backend/Dockerfile` và `frontend/Dockerfile`, cấu hình deploy Frontend (Vercel), Backend + Redis (Railway/Render), PostgreSQL (`Supabase/Neon`)
+- [ ] T042 [FS] Cập nhật `WORKLOG.md`, `JOURNAL.md` và quay video demo 3 phút từ Live URL
+
+---
+
+## Dependencies & Execution Order
+
+- **Phase 1 (Setup)** → **Phase 2 (Foundational)** → Mở khóa song song cho **US1** và chuẩn bị **US2**.
+- **US1 (P1 Auth)** → **US2 (P1 Chat Realtime)**: US2 cần JWT từ US1 để mở kết nối Socket.io.
+- **US2 (P1)** → **US3 (P2 HITL)**: Cần có tin nhắn & bản dịch từ US2 mới sửa/đánh giá được.
+- **US3 (P2)** & **US4 (P2 Admin Glossary)**: Có thể chạy song song ngay sau Phase 2; **US4** nối với **US3** ở bước duyệt Feedback.
+- **US5 (P3 Admin Dashboard & Settings)**: Làm sau khi US1–US4 ổn định.
+
+### Ví dụ chạy song song theo vai trò (Để `speckit-implement` không đụng nhau)
+- **Bạn Backend (`[BE]`):** Chạy `T002` → `T005, T006, T007, T008, T009` → `T011, T013, T014` → `T017, T018, T020, T021, T022`...
+- **Bạn Frontend (`[FE]`):** Chạy `T003` → `T010` → `T012, T015, T016` → `T019, T023, T024, T025`...
+- **Bạn Fullstack (`[FS]`):** Chạy `T001, T004` → `T026` → `T039, T040, T041, T042`.

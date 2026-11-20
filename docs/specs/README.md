@@ -1,12 +1,10 @@
-# 📑 Spec-Kit — Hợp Đồng Dữ Liệu Dùng Chung (CHAT-03)
+# 📑 Spec-Kit đã được chuẩn hóa sang thư mục `specs/` ở Root
 
-Thư mục này là **Single Source of Truth** chứa các tài liệu đặc tả (Contracts) giúp 4 thành viên (**Frontend**, **Backend**, **AI Engineer**, **Fullstack**) thống nhất đầu vào / đầu ra trước khi triển khai chi tiết.
+Toàn bộ cấu trúc Spec-Driven Development của dự án đã được áp dụng theo chuẩn **GitHub Spec Kit** tại thư mục gốc của repository:
 
-## 📂 Danh sách các file Spec dự kiến
-
-- `00-overview.md` — Quy ước chung (Enum ngôn ngữ, mã lỗi, cấu trúc hệ thống).
-- `01-websocket-events.md` — Hợp đồng WebSocket Realtime (`Frontend ◄─► NestJS Backend`).
-- `02-rest-api.md` — Hợp đồng REST API (`Frontend ◄─► NestJS Backend`).
-- `03-ai-service-api.md` — Hợp đồng AI Microservice (`NestJS Backend ◄─► Python AI Service`).
-
-> **Lưu ý:** Khi có thay đổi về tên trường dữ liệu hoặc cấu trúc JSON, thành viên cần thông báo với cả nhóm và cập nhật vào đây trước khi sửa code.
+- 📜 **Hiến pháp dự án (Constitution):** [`.specify/memory/constitution.md`](../../.specify/memory/constitution.md)
+- 🧭 **Danh mục Feature Specs:** [`specs/README.md`](../../specs/README.md)
+  - Phần chung (Core): [`specs/001-core-ai-engine/`](../../specs/001-core-ai-engine/)
+  - Phần riêng MVP (Web App): [`specs/002-webapp-mvp/`](../../specs/002-webapp-mvp/)
+  - Mở rộng sau MVP: [`specs/003-chrome-extension/`](../../specs/003-chrome-extension/) & [`specs/004-discord-bot/`](../../specs/004-discord-bot/)
+- 🎸 **Khu vực thử nghiệm (Vibe Coding):** [`spikes/README.md`](../../spikes/README.md)
