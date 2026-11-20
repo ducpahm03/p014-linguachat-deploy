@@ -1,7 +1,11 @@
 # WebSocket Events Contract (Socket.io): Frontend ◄─► NestJS Backend
 
 **Feature**: `002-webapp-mvp` | **Transport**: Socket.io (`/ws/chat`)  
-**Quy ước chung**: Toàn bộ JSON key dùng `snake_case`. Enum `engine` khớp 1-1 với `data-model.md` (`LLM` | `MT_FALLBACK` | `CACHE` | `USER_EDIT`), trong đó `MT_FALLBACK` hiển thị nhãn `FALLBACK` trên UI.  
+**Quy ước chung**: Toàn bộ JSON key dùng `snake_case`. Bảng ánh xạ chuẩn 3 lớp (DB/Model ↔ Hợp đồng ↔ UI):
+- `engine: "LLM"` ↔ `source: "llm"` ↔ Nhãn UI: **`AI`**
+- `engine: "MT_FALLBACK"` ↔ `source: "fallback"` ↔ Nhãn UI: **`FALLBACK`**
+- `engine: "CACHE"` ↔ `source: "cache"` ↔ Nhãn UI: **`CACHE`**
+- `engine: "USER_EDIT"` ↔ `source: "user_edit"` ↔ Nhãn UI: **`USER_EDIT`**
 **Authentication & Reconnect**:
 - Truyền JWT qua `socket.handshake.auth.token`. Nếu token không hợp lệ hoặc user bị `LOCKED`, server từ chối kết nối với lỗi `UNAUTHORIZED` / `LOCKED`.
 - Nếu Admin chuyển tài khoản sang `LOCKED` khi user đang online, server phát `error_event` (`code: "LOCKED"`) và ngắt socket ngay (`< 5s`).
@@ -21,7 +25,7 @@ Tham gia phòng chat (server kiểm tra user là thành viên phòng, sai trả 
 ```
 
 ### `send_message`
-Gửi tin nhắn mới (`TEXT` ở P1; `VOICE` ở P2).
+Gửi tin nhắn văn bản mới (`TEXT` — phạm vi MVP 4 tuần chỉ gồm tin nhắn văn bản).
 ```json
 {
   "conversation_id": "uuid-conv-001",
@@ -87,6 +91,7 @@ Phát riêng cho từng thành viên có `preferred_lang !== source_lang` **và*
   "target_lang": "en",
   "translated_text": "Has the factory checked the VF8 chassis assembly yet?",
   "engine": "LLM",
+  "source": "llm",
   "from_cache": false,
   "is_edited": false,
   "latency_ms": 480,
@@ -97,8 +102,9 @@ Phát riêng cho từng thành viên có `preferred_lang !== source_lang` **và*
 }
 ```
 *Lưu ý trạng thái*:
-- LLM lỗi/timeout: `engine = "MT_FALLBACK"`, `status = "FALLBACK"` (UI gắn nhãn `FALLBACK`).
-- Cache Hit: `engine = "CACHE"`, `from_cache = true`, `latency_ms < 10`.
+- LLM lỗi/timeout (`1.5s`): `engine = "MT_FALLBACK"`, `source = "fallback"`, `status = "FALLBACK"` (UI gắn nhãn `FALLBACK`, dùng dịch dự phòng không phát sinh phí dịch vụ theo lượt ngay cả khi ngân sách 50 USD đã hết).
+- Cache Hit / HITL Override: `engine = "CACHE"` (`source = "cache"`, `from_cache = true`, `latency_ms < 10`) hoặc `engine = "USER_EDIT"` (`source = "user_edit"`).
+- Hết ngân sách (`BUDGET_EXHAUSTED`) cho tin nhắn mới chưa có bản dịch sẵn: `status = "FAILED"`, `translated_text = null` kèm `error_event` (`code: "BUDGET_EXHAUSTED"`), UI hiển thị tin gốc + thông báo hết ngân sách.
 - Cả LLM lẫn Fallback cùng lỗi: `status = "FAILED"`, `translated_text = null` (UI hiện tin gốc + nút **"Thử dịch lại"**).
 
 ### `clarification_chip` *(Luồng 2 — Chạy ngầm không chặn)*
@@ -124,6 +130,7 @@ Phát cho cả phòng khi có thành viên sửa bản dịch (HITL), làm rõ c
   "target_lang": "en",
   "translated_text": "Has the factory checked the VF8 chassis assembly yet?",
   "engine": "USER_EDIT",
+  "source": "user_edit",
   "is_edited": true,
   "status": "OK"
 }
@@ -136,4 +143,4 @@ Phát cho cả phòng khi có thành viên sửa bản dịch (HITL), làm rõ c
   "message": "Nội dung tin nhắn không được để trống hoặc vượt quá 5000 ký tự."
 }
 ```
-*Mã lỗi chuẩn (`code`)*: `VALIDATION_ERROR` | `FORBIDDEN` | `LOCKED` | `UNAUTHORIZED` | `TRANSLATION_FAILED`.
+*Mã lỗi chuẩn (`code`)*: `VALIDATION_ERROR` | `FORBIDDEN` | `LOCKED` | `UNAUTHORIZED` | `EXPIRED` | `BUDGET_EXHAUSTED` | `TRANSLATION_FAILED`. *(Nếu `edit_translation` hoặc `resolve_clarification` tác động vào tin nhắn đã quá `expires_at`, server từ chối ngay với `code: "EXPIRED"`.)*

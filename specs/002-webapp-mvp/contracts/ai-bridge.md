@@ -9,8 +9,12 @@
 
 ## 1. `POST /process-message` (NestJS gọi Python AI khi Redis Cache Miss)
 
-- **Quy tắc Timeout phía NestJS:** NestJS đặt HTTP timeout tổng tối đa `3.0s` (trong đó AI Service tự cắt LLM chính ở `1.5s` để kích hoạt `MT_FALLBACK`). Nếu Python AI Service không thể kết nối hoặc cả LLM lẫn Fallback đều lỗi → NestJS lưu `translations` với `status = "FAILED"` và trả sự kiện `FAILED` cho UI hiện nút **"Thử dịch lại"**.
-- **Quy tắc `target_langs`:** NestJS lọc bỏ trùng lặp và bỏ ngôn ngữ trùng `source_lang`. Nếu `target_langs` rỗng, không cần gọi endpoint này.
+- **Quy tắc Timeout & Fallback không phí theo lượt (`FR-014`, `SC-004`):**
+  - NestJS đặt HTTP timeout tổng tối đa `3.0s`.
+  - Phía Python AI Service tự cắt LLM chính ở `1.5s`; khi LLM chính lỗi hoặc vượt `1.5s`, Python AI **bắt buộc** chuyển ngay sang **self-hosted NLLB-200** (`MT_FALLBACK`, không phát sinh phí dịch vụ theo lượt, `usage.cost_usd = 0`), **kể cả khi `token_budget` 50 USD vừa chạm ngưỡng hết trong lúc LLM đang xử lý**.
+  - Khi ngân sách đã hết *trước* khi gửi yêu cầu mới (hoặc retry), NestJS **không** gọi `POST /process-message` (trả `BUDGET_EXHAUSTED`).
+  - Nếu cả LLM lẫn `MT_FALLBACK` (NLLB-200) cùng lỗi hoặc không kết nối được Python AI Service → NestJS lưu `translations` với `status = "FAILED"` và phát sự kiện cho UI hiện nút **"Thử dịch lại"**.
+- **Quy tắc `target_langs` & `recent_messages`:** NestJS lọc bỏ trùng lặp và bỏ ngôn ngữ trùng `source_lang`. Nếu `target_langs` rỗng, không gọi endpoint này. `recent_messages` chứa tối đa `context_size` tin gần nhất (`1..15`, mặc định `6` theo cấu hình Admin).
 
 ### Request (`UnifiedMessageEvent`)
 ```json
@@ -41,6 +45,7 @@
       "target_lang": "en",
       "translated_text": "Has the factory checked the VF8 chassis assembly yet?",
       "engine": "LLM",
+      "source": "llm",
       "model_name": "gpt-4o-mini",
       "latency_ms": 460,
       "status": "OK",
@@ -96,7 +101,7 @@ Python AI chạy ngầm phân tích câu tối nghĩa, tách luồng và trích 
 ---
 
 ## 3. `POST /hitl-override` (NestJS gọi Python AI khi User sửa bản dịch)
-Ghi nóng vào Redis `hitl:{conversation_id}:{term_hash}` (TTL 30m) và phân tích cặp từ sửa để gợi ý vào Glossary.
+Ghi nóng vào Redis `hitl:{conversation_id}:{src}:{tgt}:{sha256}` (băm `SHA-256` của `original_text` sau khi trim khoảng trắng hai đầu, TTL `1800s`) theo đúng phạm vi `FR-008` (chỉ ưu tiên khi trùng toàn bộ câu gốc đã trim, cùng phòng và cùng cặp `src/tgt`).
 ```json
 {
   "conversation_id": "uuid-conv-001",
@@ -107,7 +112,7 @@ Ghi nóng vào Redis `hitl:{conversation_id}:{term_hash}` (TTL 30m) và phân t�
   "new_translation": "Check delivery"
 }
 ```
-*Response*: `{"cached": true, "ttl_seconds": 1800}`
+*Response*: `{"cached": true, "redis_key": "hitl:uuid-conv-001:vi:en:...", "ttl_seconds": 1800}`
 
 ---
 

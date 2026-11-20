@@ -39,13 +39,13 @@
 6. **`messages`**
    - `id` (UUID, PK), `conversation_id` (UUID, FK), `sender_id` (UUID, FK → `users.id`)
    - `thread_id` (UUID, FK, nullable), `reply_to_id` (UUID, FK → `messages.id`, nullable)
-   - `msg_type` (ENUM: `TEXT` | `VOICE`), `content` (TEXT — bản gốc hoặc transcript STT), `source_lang` (VARCHAR, FK → `languages.code`)
-   - `content_hash` (CHAR(64) — SHA-256 của text đã chuẩn hóa), `audio_url` (VARCHAR, nullable), `audio_duration_ms` (INT, nullable)
-   - `stt_confidence` (FLOAT, nullable), `thread_confidence` (FLOAT, nullable), `created_at`, `expires_at` (TIMESTAMP)
+   - `msg_type` (ENUM: `TEXT` | `VOICE` — MVP chỉ dùng `TEXT`), `content` (TEXT — bản gốc), `source_lang` (VARCHAR, FK → `languages.code`)
+   - `content_hash` (CHAR(64) — SHA-256 của text đã chuẩn hóa), `audio_url` / `audio_duration_ms` / `stt_confidence` *(Reserved post-MVP nullable — giữ từ `ERD.png`, không triển khai hay dùng trong MVP 4 tuần)*
+   - `thread_confidence` (FLOAT, nullable), `created_at`, `expires_at` (TIMESTAMP)
 
 7. **`translations`**
    - `id` (UUID, PK), `message_id` (UUID, FK → `messages.id`), `target_lang` (VARCHAR, FK → `languages.code`) *(Unique: `(message_id, target_lang)`)*
-   - `translated_text` (TEXT), `engine` (ENUM: `LLM` | `MT_FALLBACK` | `CACHE` | `USER_EDIT`), `model_name` (VARCHAR)
+   - `translated_text` (TEXT), `engine` (ENUM: `LLM` [nhãn UI: `AI`] | `MT_FALLBACK` [nhãn UI: `FALLBACK`] | `CACHE` | `USER_EDIT`), `model_name` (VARCHAR)
    - `from_cache` (BOOLEAN), `is_edited` (BOOLEAN), `latency_ms` (INT), `status` (ENUM: `OK` | `FALLBACK` | `FAILED`), `created_at` (TIMESTAMP)
 
 8. **`translation_edits`** *(Lịch sử người dùng sửa bản dịch)*

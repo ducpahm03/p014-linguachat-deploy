@@ -155,7 +155,7 @@ paths:
 
   /conversations/{id}/messages:
     get:
-      summary: Lấy lịch sử tin nhắn từ joined_at trở đi (kèm bản dịch theo preferred_lang)
+      summary: Lấy lịch sử tin nhắn từ joined_at trở đi và chưa hết hạn expires_at (kèm bản dịch theo preferred_lang)
       parameters:
         - name: id
           in: path
@@ -167,7 +167,7 @@ paths:
           description: ISO timestamp dùng đồng bộ tin bỏ lỡ sau khi reconnect WebSocket
           schema: { type: string, format: date-time }
       responses:
-        "200": { description: Danh sách messages + translations + clarifications }
+        "200": { description: Danh sách messages + translations + clarifications (chỉ trả tin có expires_at > NOW()) }
         "403": { description: Người dùng không phải thành viên phòng chat này }
 
   /translations/{id}/edit:
@@ -192,6 +192,7 @@ paths:
         "200": { description: Đã cập nhật bản dịch (engine=USER_EDIT), lưu translation_edits & Redis hitl }
         "400": { description: new_text rỗng hoặc vượt 5000 ký tự }
         "403": { description: Không phải thành viên của phòng chat chứa tin nhắn này }
+        "410": { description: Tin nhắn liên quan đã hết hạn lưu 30 ngày (expires_at) }
 
   /translations/{id}/retry:
     post:
@@ -203,8 +204,10 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "200": { description: Dịch lại thành công, trả về Translation đã cập nhật và phát socket translation_updated }
+        "402": { description: Hết ngân sách AI 50 USD cho đợt demo (BUDGET_EXHAUSTED) }
         "403": { description: Không phải thành viên phòng }
         "409": { description: Bản dịch không ở trạng thái FAILED }
+        "410": { description: Tin nhắn đã hết hạn lưu 30 ngày (expires_at) }
 
   /translations/{id}/rate:
     post:
@@ -227,6 +230,7 @@ paths:
         "200": { description: Ghi nhận đánh giá thành công }
         "400": { description: Điểm đánh giá không nằm trong 1..5 }
         "403": { description: Không phải thành viên phòng }
+        "410": { description: Tin nhắn liên quan đã hết hạn lưu 30 ngày (expires_at) }
 
   /feedbacks:
     post:
@@ -247,6 +251,7 @@ paths:
         "201": { description: Tạo phản hồi ở trạng thái PENDING }
         "400": { description: Nội dung rỗng hoặc vượt 1000 ký tự }
         "403": { description: Không phải thành viên phòng }
+        "410": { description: Tin nhắn liên quan đã hết hạn lưu 30 ngày (expires_at) }
 
   /admin/users:
     get:
@@ -332,9 +337,9 @@ paths:
 
   /admin/feedbacks:
     get:
-      summary: "[ADMIN] Danh sách phản hồi từ người dùng"
+      summary: "[ADMIN] Danh sách phản hồi từ người dùng (chỉ trả phản hồi có tin nhắn chưa hết hạn expires_at > NOW())"
       responses:
-        "200": { description: Danh sách feedbacks }
+        "200": { description: Danh sách feedbacks chưa hết hạn }
         "403": { description: Chỉ ADMIN được phép truy cập }
 
   /admin/feedbacks/{id}/review:
@@ -359,6 +364,7 @@ paths:
         "200": { description: Đã duyệt phản hồi và cập nhật Glossary nếu APPROVED }
         "403": { description: Chỉ ADMIN được phép truy cập }
         "409": { description: Phản hồi không còn ở trạng thái PENDING }
+        "410": { description: Tin nhắn liên quan đã hết hạn lưu 30 ngày (expires_at) }
 
   /admin/metrics:
     get:
@@ -405,7 +411,8 @@ paths:
                 is_enabled: { type: boolean }
                 stt_supported: { type: boolean, default: false }
       responses:
-        "200": { description: Cập nhật thành công (nếu tắt ngôn ngữ đang dùng, lượt dịch mới tự fallback về en) }
+        "200": { description: Cập nhật thành công (nếu tắt ngôn ngữ khác en đang dùng, lượt dịch mới tự fallback về en) }
+        "400": { description: Không cho phép tắt tiếng Anh (en) vì là ngôn ngữ dự phòng bắt buộc trong MVP }
         "403": { description: Chỉ ADMIN được phép truy cập }
 
   /admin/agent-settings:
@@ -424,9 +431,9 @@ paths:
               type: object
               properties:
                 llm_model: { type: string, example: "gpt-4o-mini" }
-                context_size: { type: integer, minimum: 1, maximum: 20 }
+                context_size: { type: integer, minimum: 1, maximum: 15, default: 6 }
                 ambiguity_threshold: { type: number, minimum: 0.0, maximum: 1.0 }
-                token_budget: { type: number, exclusiveMinimum: 0 }
+                token_budget: { type: number, exclusiveMinimum: 0, default: 50 }
       responses:
         "200": { description: Cập nhật thành công }
         "400": { description: Giá trị tham số nằm ngoài miền hợp lệ }
