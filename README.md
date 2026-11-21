@@ -1,266 +1,104 @@
-# AI20K Agent Template
+# 🌐 LinguaChat — AI Agent Dịch Tin Nhắn Đa Ngôn Ngữ Realtime
 
-Template chính thức cho học viên VinUni AI20K Build Phase: cấu trúc dự án, code
-mẫu và hướng dẫn kỹ thuật để xây dựng một AI Agent hoàn chỉnh — từ kiến trúc,
-code, test cho đến deploy và nộp bài Demo Day.
+> **CHAT-03** · Nhóm **G4-T014** (Team P-014) · AI20K Build Phase Cohort 5  
+> Tóm tắt: AI Agent dịch tin nhắn realtime hai chiều trong hội thoại doanh nghiệp, tự phát hiện ngôn ngữ, giữ ngữ cảnh và thuật ngữ chuyên ngành.
 
-Technical Guidebook: <https://phoenix.note.transformerlabs.ai/technical-book>
+---
 
-## Template có sẵn những gì
+## 📌 Vấn đề (Problem)
 
-- **Cấu trúc thư mục tách lớp** — `agents/`, `api/`, `services/`, `models/` đã
-  chia sẵn, không phải bàn lại từ đầu.
-- **Code mẫu chạy được** — LangGraph agent (state, node, tool), FastAPI routes,
-  Pydantic settings, schema.
-- **Docker và CI** — Dockerfile multi-stage, `docker-compose.yml`, workflow
-  GitHub Actions chạy `ruff` + `pytest` khi push lên `main`/`develop` và khi mở
-  pull request vào `main`.
-- **Technical Guidebook 10 chương** trong `docs/guide/`, đồng thời đọc được
-  online.
-- **Checklist 10 deliverables** của Demo Day.
-- **AI usage logging** — hook cài sẵn cho 6 công cụ AI, log tự động gửi lên
-  grading server mỗi lần `git push`.
+Trong hệ sinh thái doanh nghiệp toàn cầu (ô tô, gọi xe, chuỗi cung ứng, đối tác quốc tế), người dùng Việt – Anh và các ngôn ngữ khác cần cộng tác liên tục trong cùng nhóm chat:
+- **Rào cản ngôn ngữ & tiếng lóng:** Tin nhắn chứa nhiều thuật ngữ chuyên ngành, từ viết tắt và tiếng lóng khiến Google Translate thông thường dịch sai nghĩa nghiêm trọng do mất ngữ cảnh.
+- **Hội thoại đan xen (Interleaved Threads):** Nhiều chủ đề thảo luận đồng thời trong một kênh chat, các quyết định ở tin sau bổ sung/thay đổi thông tin trước đó.
+- **Chi phí & Độ trễ:** Dịch realtime từng tin nhắn qua LLM trực tiếp dễ gây nghẽn latency và tốn kém chi phí token lớn nếu không có giải pháp caching.
 
-## Yêu cầu
+## 💡 Giải pháp (Solution)
 
-- Python 3.11 (phiên bản CI đang dùng)
-- Git
-- Docker — tuỳ chọn, chỉ cần nếu chạy `docker compose`
+**LinguaChat** xây dựng một AI Agent hoạt động trực tiếp trong luồng chat với các năng lực chính:
+- **Realtime Bidirectional Translation:** Tự động phát hiện ngôn ngữ nguồn và dịch tin nhắn sang ngôn ngữ ưu tiên của từng người nhận.
+- **Context & Glossary Preservation:** Tích hợp bộ nhớ hội thoại và từ điển chuyên ngành (pgvector) để dịch chính xác từ ngữ kỹ thuật.
+- **Thread Disentanglement:** Nhận diện và gom nhóm luồng thảo luận đan xen, theo dõi thay đổi quyết định theo thời gian.
+- **Human-in-the-loop (HITL):** Cho phép người dùng chỉnh sửa bản dịch ngay trong giao diện, phản hồi đóng góp vào bộ nhớ thuật ngữ.
+- **Hiệu năng & Tiết kiệm chi phí:** Caching thông minh (Redis) cho các câu/cụm từ lặp lại; cơ chế fallback NLLB/Google Translate khi LLM nghẽn.
 
-## Bắt đầu
+## 👥 Đối tượng người dùng (Target Users)
 
-### 1. Clone repo của đội
+- **Primary:** Nhân viên vận hành, kỹ thuật viên, chăm sóc khách hàng trong các doanh nghiệp toàn cầu giao tiếp song ngữ Việt - Anh - Nhật hàng ngày.
+- **Secondary:** Quản lý dự án / Team Lead cần theo dõi trạng thái quyết định xuyên suốt chuỗi hội thoại.
+- **Administrator:** Quản trị viên hệ thống quản lý glossary chuyên ngành và theo dõi chi phí/chất lượng dịch.
 
-Khi đội được chốt, hệ thống tự sinh repo cho đội từ template này, nằm trong org
-GitHub của khoá bạn đang học và đặt tên theo mã đội. Copy URL ở trang đội trên
-Phoenix rồi clone về:
+## 🏗️ Tech Stack
 
-```bash
-git clone https://github.com/<ORG-CỦA-KHOÁ>/<MÃ-ĐỘI>.git
-cd <MÃ-ĐỘI>
-```
+| Layer | Công nghệ |
+|---|---|
+| **AI Agent** | LangGraph, LangChain, OpenAI GPT-4o / Claude |
+| **Fallback MT** | NLLB-200 / Google Translate API |
+| **Backend** | FastAPI (Python 3.11+), WebSockets |
+| **Frontend** | React, TailwindCSS, WebSocket Client |
+| **Data & Cache** | PostgreSQL (dữ liệu), pgvector (glossary & memory), Redis (cache bản dịch) |
+| **DevOps & Testing**| Docker, GitHub Actions, Ruff, Pytest |
 
-Không cần `rm -rf .git`, `git init` hay `git remote add`: repo sinh từ template
-đã bắt đầu bằng lịch sử riêng của đội và remote trỏ sẵn đúng chỗ. Chưa thấy repo
-của đội thì báo BTC — repo tự tạo nằm ngoài org sẽ không được chấm.
-
-### 2. Cài môi trường
+## 🚀 Quick Start
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
+# 1. Clone repository chính thức của đội
+git clone https://github.com/AI20K-Build-Phase-Cohort-5/P-014.git
+cd P-014
+
+# 2. Cài đặt môi trường Python 3.11
+python -m venv .venv
+# Trên Windows:
+.venv\Scripts\activate
+# Trên Linux/macOS:
+# source .venv/bin/activate
+
 pip install -r requirements.txt
-```
 
-### 3. Cấu hình biến môi trường
-
-```bash
+# 3. Cấu hình biến môi trường
 cp .env.example .env
-```
+# Chỉnh sửa các API Key trong .env
 
-Mở `.env` và điền `OPENAI_API_KEY`. Riêng `AI_LOG_API_KEY`, mỗi thành viên tự
-tạo key riêng tại [dashboard Phoenix](https://phoenix.note.transformerlabs.ai/api-keys)
-rồi thay vào chỗ `<get-your-api-key-from-dashboard-phoenix>` — giá trị trong
-`.env.example` chỉ là placeholder, để nguyên thì log không vào được hệ thống chấm.
+# 4. Kích hoạt hook ghi log AI (bắt buộc theo chuẩn AI20K)
+powershell -ExecutionPolicy Bypass -File scripts\setup_hooks.ps1
+# Hoặc trên Linux/macOS: bash scripts/setup_hooks.sh
 
-### 4. Cài hook ghi log AI
-
-```bash
-bash scripts/setup_hooks.sh                                      # Linux / macOS / Git Bash
-powershell -ExecutionPolicy Bypass -File scripts\setup_hooks.ps1 # Windows PowerShell
-```
-
-Chạy một lần sau khi clone. Hook ghi lại prompt khi bạn dùng Claude Code, Cursor,
-Codex CLI, Gemini CLI, Antigravity hoặc GitHub Copilot, và cài pre-push hook để
-đẩy log lên server.
-
-### 5. Chạy server
-
-```bash
+# 5. Chạy Backend
 uvicorn src.main:app --reload --port 8000
 ```
 
-Swagger UI ở <http://localhost:8000/docs>. Hoặc dùng `make run`, `make test`,
-`make lint`, `make eval` (chạy agent qua golden dataset — không cần API key) — xem
-`Makefile`.
+- Swagger UI: `http://localhost:8000/docs`
+- Kiến trúc hệ thống: xem [`docs/architecture_diagram.md`](docs/architecture_diagram.md)
 
-## Cấu trúc thư mục
+## 📂 Deliverables & Documentation (Gate G1)
 
-```
-src/
-  agents/            LangGraph agent
-    graph.py         State graph (nodes + edges)
-    state.py         State schema (TypedDict)
-    nodes/           Node functions
-    tools/           Agent tools (@tool)
-  api/routes.py      FastAPI endpoints
-  models/schemas.py  Pydantic schemas
-  services/llm.py    LLM client
-  config.py          Pydantic Settings
-  main.py            App entry point
-tests/               pytest suite
-scripts/             Hook ghi log AI + installer
-docs/
-  guide/             Technical Guidebook (nguồn của bản online)
-  architecture_diagram.md
-eval/                Kết quả evaluation
-presentation/        Slide và video Demo Day
-.claude/ .codex/ .cursor/ .gemini/ .agents/ .github/hooks/
-                     Config hook cho từng công cụ
-.github/workflows/   CI
-Dockerfile           Multi-stage build
-docker-compose.yml   Chạy backend bằng Docker
-README_boilerplate.md  Khung README cho dự án của đội
-```
+- 📋 [1-Page Brief](docs/brief.md) — Tổng quan bài toán, mục tiêu, chỉ số đánh giá và timeline
+- 📄 [Product Requirements Document (PRD)](docs/prd.md) — Chi tiết tính năng MVP & Advanced, Data Model, API Specs
+- 🎨 [Wireframe & UI Flow](docs/wireframe-ui-flow.md) — Sơ đồ luồng ứng dụng và wireframe chi tiết các màn hình
+- 🏛️ [Architecture Diagram](docs/architecture_diagram.md) — Kiến trúc tổng thể và Agent Pipeline
+- 🤖 [AI Log Record](docs/ai-log/2026-11-15.md) — Nhật ký prompt tương tác AI theo chuẩn quy định
 
-## Technical Guidebook
+## 📊 Deliverables Checklist (AI20K Cohort 5)
 
-| Chương | Nội dung | Thời gian |
+- [x] Source Code (GitHub Repo `AI20K-Build-Phase-Cohort-5/P-014`)
+- [x] README.md đầy đủ Problem / Solution / Tech Stack / Quick Start
+- [x] Architecture Diagram (`docs/architecture_diagram.md`)
+- [x] AI Logs setup & hooks (`scripts/setup_hooks.ps1`, `docs/ai-log/`)
+- [ ] Live URL / Cloud Deployment (Gate G4)
+- [ ] Video Demo (Gate G6)
+- [ ] Pitch Deck (`presentation/pitch_deck.pptx`)
+- [x] Weekly Journal (`JOURNAL.md`)
+- [x] Worklog (`WORKLOG.md`)
+- [ ] Evaluation Evidence (`eval/results/report.md`)
+
+## 👥 Nhóm G4-T014 (Team P-014)
+
+| Thành viên | Vai trò | Trách nhiệm |
 |---|---|---|
-| 1 | Lời mở đầu — mục tiêu, cách sử dụng | 15 phút |
-| 2 | Khởi tạo dự án — clone, setup, git workflow | 4 giờ |
-| 3 | Thiết kế kiến trúc — 3-tier, diagram, ADR | 6 giờ |
-| 4 | LangGraph Agent — state, node, edge, tool, RAG | 8 giờ |
-| 5 | FastAPI — routes, validation, error handling, streaming | 6 giờ |
-| 6 | Giao diện — Next.js và Streamlit | 6 giờ |
-| 7 | DevOps — Docker, CI/CD, deploy, logging | 6 giờ |
-| 8 | Kiểm thử — unit test, integration test, RAGAS | 4 giờ |
-| 9 | Demo Day — 10 deliverables, checklist | 2 giờ |
-| 10 | Tài nguyên — khoá học, tài liệu, BMAD method | tham khảo |
+| *(Điền tên)* | Team Lead / AI Agent | Quản trị dự án, thiết kế LangGraph pipeline |
+| *(Điền tên)* | Backend Engineer | API FastAPI, WebSocket, Database & Caching |
+| *(Điền tên)* | Frontend Engineer | React Chat UI, tương tác song ngữ & Toggle |
+| *(Điền tên)* | DevOps & QA | Docker, CI/CD, Benchmark BLEU & Evaluation |
 
-Đọc online tại <https://phoenix.note.transformerlabs.ai/technical-book>: đăng
-nhập bằng GitHub (đúng account đã được BTC mời vào org của khoá), chọn tab
-**Technical Book** ở sidebar trái. Bản offline nằm trong `docs/guide/`, mở được
-bằng bất kỳ markdown viewer nào.
+## 📄 License
 
-## 10 deliverables cho Demo Day
-
-| # | Deliverable | Vị trí | Template lo tới đâu |
-|---|---|---|---|
-| 1 | Source code | `src/` | Khung sẵn |
-| 2 | README | copy `README_boilerplate.md` thành `README.md` | Khung sẵn |
-| 3 | Architecture diagram | `docs/architecture_diagram.md` | Khung sẵn |
-| 4 | AI logs | LangSmith (3 biến môi trường) + auto AI usage logging | Cấu hình sẵn |
-| 5 | Live URL | deploy lên Render/Vercel | CI/CD sẵn |
-| 6 | Video demo | `presentation/` | Đội tự làm |
-| 7 | Pitch deck | `presentation/` | Đội tự làm |
-| 8 | Development journal | `JOURNAL.md` | Khung sẵn |
-| 9 | Worklog | `WORKLOG.md` | Khung sẵn |
-| 10 | Evaluation evidence | `eval/` | Đội tự làm |
-
-## Tech stack
-
-| Lớp | Công nghệ |
-|---|---|
-| Agent | LangGraph + LangChain 0.3 |
-| Backend | FastAPI 0.115 + Uvicorn |
-| LLM | OpenAI, mặc định `gpt-4o-mini` (đổi trong `src/config.py`) |
-| Giao diện | Next.js hoặc Streamlit (đội tự chọn, hướng dẫn ở chương 6) |
-| Lint / test | ruff + pytest 8 |
-| DevOps | Docker + GitHub Actions |
-
-## AI usage logging
-
-Mọi prompt được ghi vào `.ai-log/session.jsonl` và tự động gửi lên grading server
-ở bước pre-push.
-
-| Công cụ | Cấu hình | Thời điểm ghi |
-|---|---|---|
-| Claude Code | `.claude/settings.json` | mỗi prompt (`UserPromptSubmit`) |
-| Cursor | `.cursor/hooks.json` | mỗi prompt và khi dừng |
-| OpenAI Codex CLI | `.codex/hooks.json` | mỗi prompt và khi dừng (hỗ trợ cả Windows qua `commandWindows`) |
-| Gemini CLI | `.gemini/settings.json` | mỗi lượt agent chạy |
-| GitHub Copilot | `.github/hooks/hooks.json` | mỗi prompt và cuối session |
-| Antigravity IDE | `.agents/hooks.json` | mỗi prompt, kèm lần quét lại lúc `git push` |
-
-Dùng ChatGPT hay công cụ web khác thì log thủ công:
-
-```bash
-bash scripts/_pyrun.sh scripts/log_manual.py --tool chatgpt --prompt "What you asked"
-```
-
-### Luồng hoạt động
-
-Log đi qua hai chặng: **ghi** (mỗi khi bạn dùng AI) và **gửi** (mỗi khi bạn `git push`).
-
-```mermaid
-flowchart LR
-    subgraph S1["Chặng 1 · GHI — mỗi khi dùng AI"]
-        A["Công cụ AI<br/>Claude Code, Cursor, Codex,<br/>Gemini CLI, Copilot, Antigravity"]
-        B["Hook trong repo<br/>gọi scripts/log_hook.py"]
-        C[".ai-log/session.jsonl<br/>mỗi event một dòng JSON"]
-        A -- "prompt · gọi tool · kết thúc lượt" --> B
-        B -- "chuẩn hoá, ghi 1 dòng" --> C
-    end
-
-    subgraph S2["Chặng 2 · GỬI — mỗi lần git push"]
-        D["git pre-push hook<br/>(cài bằng setup_hooks)"]
-        E["scripts/submit_log.py<br/>đọc token trong .env<br/>gửi lô 500 dòng"]
-        F[".ai-log/archive/<br/>log đã gửi"]
-        G["Gửi lỗi: giữ lại trong<br/>session.jsonl, gửi lần push sau"]
-        D --> E
-        E -- "thành công" --> F
-        E -- "lỗi mạng / token" --> G
-    end
-
-    subgraph S3["Hệ thống chấm"]
-        H["POST /api/ingest<br/>xác định đội bằng token"]
-        I["Kho log · Dashboard"]
-        H -- "loại bản trùng" --> I
-    end
-
-    C -- "đọc session.jsonl" --> E
-    E -- "Authorization: Bearer &lt;AI_LOG_API_KEY&gt;" --> H
-```
-
-Một số điểm cần nắm:
-
-- Hook chỉ ghi khi repo có remote `origin`; không có `origin` thì event bị bỏ qua
-  (không gắn được với đội nào).
-- Token `AI_LOG_API_KEY` trong `.env` quyết định log thuộc đội nào. Trường `repo`,
-  `student` trong log chỉ để đối chiếu, không dùng để xác định đội.
-- `git push` không bao giờ bị chặn vì lỗi gửi log: log lỗi được giữ lại và gửi lại
-  ở lần push sau.
-
-#### Chuyện gì xảy ra khi push
-
-```mermaid
-sequenceDiagram
-    actor U as Thành viên đội
-    participant P as git pre-push
-    participant S as submit_log.py
-    participant L as .ai-log/
-    participant API as /api/ingest
-
-    U->>P: git push
-    P->>P: log_antigravity.py --auto ghi thêm prompt Antigravity (nếu có)
-    P->>S: chạy submit_log.py
-    S->>L: đổi tên session.jsonl thành session.pending.*.jsonl
-    Note over L: Event mới phát sinh lúc này ghi vào session.jsonl mới,<br/>không lẫn vào lô đang gửi
-    S->>API: POST tối đa 500 dòng, header Authorization: Bearer <AI_LOG_API_KEY>
-    alt Gửi thành công
-        API-->>S: 202 Accepted (accepted, duplicates)
-        S->>L: chép file pending vào archive/YYYY-MM-DD.jsonl, xoá file pending
-        S->>L: quá 500 dòng thì phần dư trả lại session.jsonl
-        Note over L: Phần dư gửi ở lần push sau
-    else Lỗi mạng / 401 / 403
-        S->>L: trả toàn bộ file pending lại session.jsonl
-        Note over L: Lần push sau tự gửi lại
-    end
-    P-->>U: push tiếp tục bình thường (exit 0)
-```
-
-## Đóng góp
-
-Repo này là open source. Đọc [CONTRIBUTING.md](CONTRIBUTING.md) trước khi mở PR.
-
-Nội dung trong `docs/guide/` là nguồn của Technical Book và được đồng bộ lên bản
-online, nên mọi thay đổi ở đó cần review của
-[@AI20K-Build-Phase/book-maintainers](https://github.com/orgs/AI20K-Build-Phase/teams/book-maintainers)
-— xem [.github/CODEOWNERS](.github/CODEOWNERS).
-
-Báo lỗ hổng bảo mật theo [SECURITY.md](SECURITY.md), đừng mở public issue.
-
-## License
-
-[MIT](LICENSE) — dùng tự do cho mục đích giáo dục.
+MIT License
