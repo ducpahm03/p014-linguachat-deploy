@@ -20,19 +20,22 @@ Kiến trúc sử dụng mô hình **Polyglot Monorepo**:
 
 **Language/Version**: TypeScript 5.x (Node.js 20 LTS) cho `backend/` & `frontend/`; Python 3.11+ cho AI Service (`src/`).  
 **Primary Dependencies**:
-- *Backend (`backend/`)*: `@nestjs/core`, `@nestjs/websockets`, `@nestjs/platform-socket.io`, `@nestjs/jwt`, `bcrypt`, `prisma` / `@prisma/client`, `ioredis`, `class-validator`, `axios`.
+- *Backend (`backend/`)*: `@nestjs/core`, `@nestjs/websockets`, `@nestjs/platform-socket.io`, `@nestjs/jwt`, `@nestjs/swagger` (Swagger UI `/docs` kiểm thử API), `bcrypt`, `prisma` / `@prisma/client`, `ioredis`, `class-validator`, `axios`, `nodemailer` (gửi email OTP đặt lại mật khẩu `FR-001a`).
 - *Frontend (`frontend/`)*: `react`, `react-dom`, `vite`, `tailwindcss`, `socket.io-client`, `axios`, `lucide-react`, `zustand` (hoặc React Context).
 **Storage**: PostgreSQL 16 (bật extension `pgvector`, gồm 18 bảng từ `ERD.png`) + Redis 7 (In-memory cache & Ephemeral context TTL 30 phút).  
 **Testing**: Jest + Supertest (`backend/` unit & contract tests), Vitest + React Testing Library (`frontend/`).  
 **Target Platform**: Web (Desktop/Mobile browser), chạy local qua Docker Compose và deploy Cloud (Vercel cho FE, Railway/Render cho BE & AI, Supabase/Neon cho Postgres, Upstash cho Redis).  
 **Project Type**: Web Application (Polyglot: React FE + NestJS BE + Python AI Microservice).  
 **Performance Goals**:
-- Độ trễ dịch bản mới (Full AI): **P95 < 2.0 giây** (hiển thị tức thì Luồng 1 không chặn bởi phân tích hậu kỳ Luồng 2).
+- Độ trễ dịch bản mới (Full AI): **P95 < 2.0 giây** (nghiệm thu trên bản demo thực tế với 100 concurrent users trong 50 phòng, ≥ 50 tin mới, tính cả `MT_FALLBACK` và ghi nhận điều kiện mạng).
 - Độ trễ lấy từ Redis Cache: **< 10ms** ở server (**< 50ms** tới UI).
+- Thao tác Toggle Gốc/Dịch (khi đã có sẵn): **< 100ms** (chuột & bàn phím).
 - WebSocket message delivery: **< 200ms**.
 **Constraints**:
-- Ephemeral Privacy: Ngữ cảnh hội thoại lưu trên Redis có TTL 30 phút, không log dữ liệu nhạy cảm hay API key.
-- Fallback tường minh: LLM chính lỗi/timeout 1.5s tự động chuyển MT Fallback và gắn nhãn `MT_FALLBACK`.
+- Phạm vi MVP 4 tuần chỉ gồm **Text Chat** (Voice / STT nằm ngoài phạm vi MVP).
+- Ephemeral Privacy: Ngữ cảnh hội thoại lưu trên Redis (tối đa 15 tin, `context_size` 1–15 mặc định 6) có TTL 30 phút; tin nhắn DB hết hạn 30 ngày (`expires_at`) bị **chặn truy cập ngay lập tức** và xóa hoàn tất chậm nhất sau 24 giờ.
+- Fallback không phí theo lượt: Khi LLM chính lỗi/timeout 1.5s, bắt buộc chuyển sang **self-hosted NLLB-200** (không phát sinh phí dịch vụ theo lượt) ngay cả khi `token_budget` 50 USD đã hết, trả về `engine: "MT_FALLBACK"` và `source: "fallback"` (UI hiển thị nhãn `FALLBACK`; tương ứng `engine: "LLM"` ↔ `source: "llm"` / nhãn `AI`, `CACHE` ↔ `"cache"`, `USER_EDIT` ↔ `"user_edit"`).
+- Tiếng Anh (`en`) là ngôn ngữ dự phòng bắt buộc trong MVP (cấm Admin tắt `en`).
 - 100% endpoint/event tuân thủ hợp đồng trong `contracts/`.
 **Scale/Scope**: MVP 4 tuần phục vụ ≥ 100 concurrent users, ≥ 50 phòng chat, đầy đủ cả End User Chat UI và Admin Portal (Option A).
 
@@ -44,7 +47,7 @@ Kiến trúc sử dụng mô hình **Polyglot Monorepo**:
 
 | Nguyên tắc | Trạng thái | Ghi chú kiểm chứng |
 |---|---|---|
-| **I. Quy tắc & chỉ số từ Spec** | ✅ PASS | Mọi ngưỡng (P95 < 2s, Cache < 10ms, pass length ≥ 8, msg ≤ 5000, rating 1–5) lấy từ `spec.md`. |
+| **I. Quy tắc & chỉ số từ Spec** | ✅ PASS | Mọi ngưỡng từ `spec.md`: P95 < 2s, độ trễ Cache server < 10ms (< 50ms UI), tỷ lệ Cache Hit > 60%, chi phí < \$0.005/tin, BLEU ≥ 0.65 (`SC-006`), Glossary ≥ 90% (`SC-005`), Toggle < 100ms, WS < 200ms, pass ≥ 8, msg ≤ 5000, rating 1–5. |
 | **II. Test trước & Fallback tường minh** | ✅ PASS | `contracts/` định nghĩa rõ test mock và trường `engine = MT_FALLBACK` khi LLM lỗi. |
 | **III. Hợp đồng API & Hexagonal** | ✅ PASS | Có đủ 3 file hợp đồng: `websocket-events.md`, `openapi.yaml`, `ai-bridge.md` (`UnifiedMessageEvent`). |
 | **IV. Bảo mật & Ephemeral Privacy** | ✅ PASS | Dùng JWT + `bcrypt`, DTO validation (`class-validator`), Redis TTL 30 phút, không commit `.env`. |
@@ -86,7 +89,7 @@ backend/                       # ⚙️ Backend Dev (NestJS + Prisma + Socket.io
 │   ├── hitl/                  # Translation edits, Ratings, Feedbacks, Clarifications
 │   ├── glossary/              # Admin Glossary CRUD & Feedback approval -> Glossary
 │   ├── admin/                 # Metrics/Token dashboard, Languages, AgentSettings
-│   └── common/                # Redis service, AI HTTP client, Guards, Filters
+│   └── common/                # Redis service, MailService (Nodemailer), AI HTTP client, Guards, Filters
 └── test/                      # Unit & E2E tests (Supertest)
 
 frontend/                      # 🎨 Frontend Dev (React + Vite + Tailwind)
@@ -110,4 +113,5 @@ frontend/                      # 🎨 Frontend Dev (React + Vite + Tailwind)
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Dùng 2 Backend (`backend/` NestJS + `src/` Python) | Tận dụng thế mạnh WebSocket/TypeScript của NestJS cho BE Dev và hệ sinh thái LangGraph/Whisper của Python cho AI Engineer | Gộp chung vào 1 backend FastAPI làm chậm tốc độ code của BE Dev (chuyên NestJS); dùng thuần Node.js không chạy được LangGraph/NLLB/eval Python chuẩn |
+| Dùng 2 Backend (`backend/` NestJS + `src/` Python) | Tận dụng thế mạnh WebSocket/TypeScript của NestJS cho BE Dev và hệ sinh thái LangGraph/NLLB-200/eval của Python cho AI Engineer | Gộp chung vào 1 backend FastAPI làm chậm tốc độ code của BE Dev (chuyên NestJS); dùng thuần Node.js không chạy được LangGraph/NLLB/eval Python chuẩn |
+| Self-hosted NLLB-200 làm Fallback MT (`src/`) | `FR-014` & `SC-004` bắt buộc có dịch dự phòng **không phát sinh phí dịch vụ theo lượt** khi LLM chính lỗi/timeout 1.5s, kể cả khi ngân sách 50 USD đã hết | Dùng Google Translate API thuần tính phí theo ký tự/lượt gọi (vi phạm ràng buộc $0 phí theo lượt của `FR-014` khi hết ngân sách) |

@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain *(Đã chốt Q1: A, Q2: A, Q3: A, Q4, Q5)*
+- [x] No [NEEDS CLARIFICATION] markers remain *(Đã chốt Q1–Q5 & phiên 2026-11-20)*
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,4 +31,5 @@
 
 ## Notes
 
-- Spec đã hoàn tất 100% và không còn điểm mơ hồ. Sẵn sàng cho `speckit-analyze` và `speckit-implement`.
+- Đã tách toàn bộ chi tiết kỹ thuật (JWT, bcrypt, Redis, Socket.io, DB transaction, X-Internal-Secret, HTTP status codes) về `plan.md` và `contracts/`, đồng thời bổ sung đầy đủ `Given/When/Then` cho rate limit, tin nhắn không ngôn ngữ và lỗi dịch kép.
+- Checklist đạt **16/16 `[x]`**, sẵn sàng hoàn toàn cho `/speckit-analyze` và `/speckit-implement`.

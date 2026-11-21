@@ -1,0 +1,474 @@
+// LinguaChat (CHAT-03) — Prisma Schema mapped 1-1 from docs/images/ERD.png & specs/002-webapp-mvp/data-model.md
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// ==================== ENUMS ====================
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+}
+
+enum DisplayMode {
+  ORIGINAL
+  TRANSLATED
+  BOTH
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum MemberRole {
+  OWNER
+  MEMBER
+}
+
+enum ThreadStatus {
+  OPEN
+  CLOSED
+}
+
+enum MessageType {
+  TEXT
+  VOICE // Reserved post-MVP (FR-006: MVP uses TEXT only)
+}
+
+enum TranslationEngine {
+  LLM
+  MT_FALLBACK
+  CACHE
+  USER_EDIT
+}
+
+enum TranslationStatus {
+  OK
+  FALLBACK
+  FAILED
+}
+
+enum FeedbackType {
+  TERM_ERROR
+  WRONG_TRANSLATION
+  SUGGESTION
+}
+
+enum FeedbackStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ClarificationReason {
+  AMBIGUOUS
+  MULTI_MEANING
+}
+
+enum ClarificationStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
+enum GlossaryDomain {
+  AUTOMOTIVE
+  REAL_ESTATE
+  GENERAL
+}
+
+enum GlossaryStatus {
+  ACTIVE
+  PENDING
+}
+
+enum GlossaryOrigin {
+  ADMIN
+  FEEDBACK
+}
+
+enum TrackedStateType {
+  SCHEDULE
+  DEAL
+  TASK
+  DECISION
+}
+
+enum TrackedStateStatus {
+  ACTIVE
+  SUPERSEDED
+  CANCELLED
+}
+
+enum LlmTask {
+  STT
+  TRANSLATE
+  AMBIGUITY
+  THREAD
+  STATE_EXTRACT
+}
+
+enum LlmLogStatus {
+  OK
+  ERROR
+  FALLBACK
+}
+
+// ==================== MODELS ====================
+
+model Language {
+  code          String   @id @db.VarChar(10)
+  name          String   @db.VarChar(100)
+  is_enabled    Boolean  @default(true)
+  stt_supported Boolean  @default(false)
+  sort_order    Int      @default(0)
+
+  users          User[]
+  messages       Message[]
+  translations   Translation[]
+  glossary_terms GlossaryTerm[]
+
+  @@map("languages")
+}
+
+model User {
+  id             String      @id @default(uuid()) @db.Uuid
+  email          String      @unique @db.VarChar(255)
+  password_hash  String      @db.VarChar(255)
+  display_name   String      @db.VarChar(150)
+  role           UserRole    @default(USER)
+  status         UserStatus  @default(ACTIVE)
+  preferred_lang String      @default("vi") @db.VarChar(10)
+  display_mode   DisplayMode @default(TRANSLATED)
+  created_at     DateTime    @default(now())
+  last_login_at  DateTime?
+
+  language               Language             @relation(fields: [preferred_lang], references: [code])
+  created_conversations  Conversation[]       @relation("ConversationCreator")
+  memberships            ConversationMember[]
+  sent_messages          Message[]
+  translation_edits      TranslationEdit[]
+  translation_ratings    TranslationRating[]
+  submitted_feedbacks    Feedback[]           @relation("FeedbackAuthor")
+  reviewed_feedbacks     Feedback[]           @relation("FeedbackReviewer")
+  resolved_clarifications Clarification[]
+  created_glossary       GlossaryEntry[]
+  updated_agent_settings AgentSetting[]
+
+  @@map("users")
+}
+
+model Conversation {
+  id              String           @id @default(uuid()) @db.Uuid
+  type            ConversationType
+  title           String?          @db.VarChar(255)
+  created_by      String           @db.Uuid
+  created_at      DateTime         @default(now())
+  last_message_at DateTime?
+
+  creator        User                 @relation("ConversationCreator", fields: [created_by], references: [id])
+  members        ConversationMember[]
+  threads        ConversationThread[]
+  memories       ConversationMemory[]
+  messages       Message[]
+  tracked_states TrackedState[]
+
+  @@map("conversations")
+}
+
+model ConversationMember {
+  conversation_id       String       @db.Uuid
+  user_id               String       @db.Uuid
+  member_role           MemberRole   @default(MEMBER)
+  display_mode_override DisplayMode?
+  joined_at             DateTime     @default(now())
+  left_at               DateTime?
+
+  conversation Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([conversation_id, user_id])
+  @@map("conversation_members")
+}
+
+model ConversationThread {
+  id               String       @id @default(uuid()) @db.Uuid
+  conversation_id  String       @db.Uuid
+  topic            String       @db.VarChar(255)
+  summary          String?      @db.Text
+  status           ThreadStatus @default(OPEN)
+  last_activity_at DateTime     @default(now())
+
+  conversation   Conversation         @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  messages       Message[]
+  memories       ConversationMemory[]
+  tracked_states TrackedState[]
+
+  @@map("conversation_threads")
+}
+
+model ConversationMemory {
+  id              String                      @id @default(uuid()) @db.Uuid
+  conversation_id String                      @db.Uuid
+  thread_id       String?                     @db.Uuid
+  summary         String                      @db.Text
+  embedding       Unsupported("vector(1536)")?
+  covered_until   DateTime
+  expires_at      DateTime
+
+  conversation Conversation        @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  thread       ConversationThread? @relation(fields: [thread_id], references: [id], onDelete: SetNull)
+
+  @@index([expires_at])
+  @@map("conversation_memories")
+}
+
+model Message {
+  id                String      @id @default(uuid()) @db.Uuid
+  conversation_id   String      @db.Uuid
+  sender_id         String      @db.Uuid
+  thread_id         String?     @db.Uuid
+  reply_to_id       String?     @db.Uuid
+  msg_type          MessageType @default(TEXT)
+  content           String      @db.Text
+  source_lang       String?     @db.VarChar(10)
+  content_hash      String      @db.Char(64)
+  // Reserved post-MVP nullable fields from ERD.png (not used in 4-week MVP)
+  audio_url         String?     @db.VarChar(500)
+  audio_duration_ms Int?
+  stt_confidence    Float?
+  thread_confidence Float?
+  created_at        DateTime    @default(now())
+  expires_at        DateTime
+
+  conversation   Conversation        @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  sender         User                @relation(fields: [sender_id], references: [id])
+  thread         ConversationThread? @relation(fields: [thread_id], references: [id], onDelete: SetNull)
+  reply_to       Message?            @relation("MessageReplies", fields: [reply_to_id], references: [id], onDelete: SetNull)
+  replies        Message[]           @relation("MessageReplies")
+  language       Language?           @relation(fields: [source_lang], references: [code])
+  translations   Translation[]
+  clarification  Clarification?
+  llm_usage_logs LlmUsageLog[]
+  tracked_states TrackedState[]
+
+  @@index([conversation_id, created_at])
+  @@index([expires_at])
+  @@map("messages")
+}
+
+model Translation {
+  id              String            @id @default(uuid()) @db.Uuid
+  message_id      String            @db.Uuid
+  target_lang     String            @db.VarChar(10)
+  translated_text String?           @db.Text
+  engine          TranslationEngine @default(LLM)
+  model_name      String?           @db.VarChar(100)
+  from_cache      Boolean           @default(false)
+  is_edited       Boolean           @default(false)
+  latency_ms      Int               @default(0)
+  status          TranslationStatus @default(OK)
+  created_at      DateTime          @default(now())
+
+  message        Message                  @relation(fields: [message_id], references: [id], onDelete: Cascade)
+  language       Language                 @relation(fields: [target_lang], references: [code])
+  edits          TranslationEdit[]
+  ratings        TranslationRating[]
+  feedbacks      Feedback[]
+  glossary_terms TranslationGlossaryTerm[]
+
+  @@unique([message_id, target_lang])
+  @@map("translations")
+}
+
+model TranslationEdit {
+  id             String   @id @default(uuid()) @db.Uuid
+  translation_id String   @db.Uuid
+  editor_id      String   @db.Uuid
+  old_text       String   @db.Text
+  new_text       String   @db.Text
+  reason         String?  @db.Text
+  created_at     DateTime @default(now())
+
+  translation Translation @relation(fields: [translation_id], references: [id], onDelete: Cascade)
+  editor      User        @relation(fields: [editor_id], references: [id])
+
+  @@map("translation_edits")
+}
+
+model TranslationRating {
+  id             String   @id @default(uuid()) @db.Uuid
+  translation_id String   @db.Uuid
+  user_id        String   @db.Uuid
+  score          Int      @db.SmallInt
+  created_at     DateTime @default(now())
+
+  translation Translation @relation(fields: [translation_id], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [user_id], references: [id])
+
+  @@unique([translation_id, user_id])
+  @@map("translation_ratings")
+}
+
+model Feedback {
+  id                String         @id @default(uuid()) @db.Uuid
+  translation_id    String         @db.Uuid
+  user_id           String         @db.Uuid
+  feedback_type     FeedbackType
+  comment           String         @db.Text
+  suggested_text    String?        @db.Text
+  status            FeedbackStatus @default(PENDING)
+  reviewed_by       String?        @db.Uuid
+  reviewed_at       DateTime?
+  glossary_entry_id String?        @db.Uuid
+  created_at        DateTime       @default(now())
+
+  translation    Translation    @relation(fields: [translation_id], references: [id], onDelete: Cascade)
+  author         User           @relation("FeedbackAuthor", fields: [user_id], references: [id])
+  reviewer       User?          @relation("FeedbackReviewer", fields: [reviewed_by], references: [id])
+  glossary_entry GlossaryEntry? @relation(fields: [glossary_entry_id], references: [id], onDelete: SetNull)
+
+  @@map("feedbacks")
+}
+
+model Clarification {
+  id            String              @id @default(uuid()) @db.Uuid
+  message_id    String              @unique @db.Uuid
+  reason        ClarificationReason
+  options       Json
+  status        ClarificationStatus @default(PENDING)
+  resolved_text String?             @db.Text
+  resolved_by   String?             @db.Uuid
+  resolved_at   DateTime?
+
+  message  Message @relation(fields: [message_id], references: [id], onDelete: Cascade)
+  resolver User?   @relation(fields: [resolved_by], references: [id])
+
+  @@map("clarifications")
+}
+
+model GlossaryEntry {
+  id         String         @id @default(uuid()) @db.Uuid
+  domain     GlossaryDomain @default(GENERAL)
+  definition String?        @db.Text
+  status     GlossaryStatus @default(ACTIVE)
+  origin     GlossaryOrigin @default(ADMIN)
+  created_by String         @db.Uuid
+  created_at DateTime       @default(now())
+  updated_at DateTime       @updatedAt
+
+  creator   User           @relation(fields: [created_by], references: [id])
+  terms     GlossaryTerm[]
+  feedbacks Feedback[]
+
+  @@map("glossary_entries")
+}
+
+model GlossaryTerm {
+  id           String                      @id @default(uuid()) @db.Uuid
+  entry_id     String                      @db.Uuid
+  lang         String                      @db.VarChar(10)
+  term         String                      @db.VarChar(255)
+  is_preferred Boolean                     @default(true)
+  embedding    Unsupported("vector(1536)")?
+
+  entry        GlossaryEntry            @relation(fields: [entry_id], references: [id], onDelete: Cascade)
+  language     Language                 @relation(fields: [lang], references: [code])
+  translations TranslationGlossaryTerm[]
+
+  @@map("glossary_terms")
+}
+
+model TranslationGlossaryTerm {
+  translation_id String @db.Uuid
+  term_id        String @db.Uuid
+
+  translation Translation  @relation(fields: [translation_id], references: [id], onDelete: Cascade)
+  term        GlossaryTerm @relation(fields: [term_id], references: [id], onDelete: Cascade)
+
+  @@id([translation_id, term_id])
+  @@map("translation_glossary_terms")
+}
+
+model TrackedState {
+  id                String             @id @default(uuid()) @db.Uuid
+  conversation_id   String             @db.Uuid
+  thread_id         String?            @db.Uuid
+  source_message_id String             @db.Uuid
+  supersedes_id     String?            @db.Uuid
+  state_type        TrackedStateType
+  subject           String             @db.VarChar(255)
+  value             Json
+  status            TrackedStateStatus @default(ACTIVE)
+  confidence        Float              @default(0)
+  evidence_quote    String             @db.Text
+  effective_at      DateTime           @default(now())
+
+  conversation   Conversation        @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  thread         ConversationThread? @relation(fields: [thread_id], references: [id], onDelete: SetNull)
+  source_message Message             @relation(fields: [source_message_id], references: [id], onDelete: Cascade)
+  supersedes     TrackedState?       @relation("StateSupersedes", fields: [supersedes_id], references: [id], onDelete: SetNull)
+  superseded_by  TrackedState[]      @relation("StateSupersedes")
+
+  @@map("tracked_states")
+}
+
+model LlmUsageLog {
+  id            String       @id @default(uuid()) @db.Uuid
+  message_id    String?      @db.Uuid
+  task          LlmTask
+  provider      String       @db.VarChar(50)
+  model         String       @db.VarChar(100)
+  input_tokens  Int          @default(0)
+  output_tokens Int          @default(0)
+  cost_usd      Decimal      @default(0) @db.Decimal(12, 6)
+  latency_ms    Int          @default(0)
+  status        LlmLogStatus @default(OK)
+  error_code    String?      @db.VarChar(100)
+  created_at    DateTime     @default(now())
+
+  message Message? @relation(fields: [message_id], references: [id], onDelete: SetNull)
+
+  @@index([created_at])
+  @@map("llm_usage_logs")
+}
+
+model AgentSetting {
+  key        String   @id @db.VarChar(100)
+  value      Json
+  updated_by String?  @db.Uuid
+  updated_at DateTime @updatedAt
+
+  updater User? @relation(fields: [updated_by], references: [id], onDelete: SetNull)
+
+  @@map("agent_settings")
+}
+
+model EvaluationRun {
+  id           String   @id @default(uuid()) @db.Uuid
+  task         String   @db.VarChar(50)
+  dataset      String   @db.VarChar(100)
+  source_lang  String   @db.VarChar(10)
+  target_lang  String   @db.VarChar(10)
+  metric       String   @db.VarChar(50)
+  metric_value Float
+  sample_size  Int
+  config       Json?
+  created_at   DateTime @default(now())
+
+  @@map("evaluation_runs")
+}
