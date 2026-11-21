@@ -1,0 +1,267 @@
+import { useState, useRef, useEffect, useContext } from 'react';
+import { AppCtx } from '../../contexts/AppContext';
+import { THREADS } from '../../data/mockData';
+import ChatBubble from './ChatBubble';
+import EmojiPicker from '../ui/EmojiPicker';
+import GifPicker from '../ui/GifPicker';
+
+export default function ChatArea({ room, messages, send, onEdit, onRetry, onClarify, mode, setMode, aiOn, toggleAI, sendGif, theme = 'slate' }) {
+  const [text, setText] = useState('');
+  const [search, setSearch] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [replyTo, setReplyTo] = useState(null);
+  const [thread, setThread] = useState('all');
+  const [recording, setRecording] = useState(false);
+  const [picker, setPicker] = useState(null);
+  const endRef = useRef(null);
+  const inputRef = useRef(null);
+  const ctx = useContext(AppCtx);
+
+  const insertEmoji = em => {
+    const el = inputRef.current;
+    const a = el?.selectionStart ?? text.length;
+    const b = el?.selectionEnd ?? a;
+    setText(text.slice(0, a) + em + text.slice(b));
+    setTimeout(() => { el?.focus(); el?.setSelectionRange(a + em.length, a + em.length); }, 0);
+  };
+
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages.length, thread]);
+  useEffect(() => { setReplyTo(null); setThread('all'); setSearch(''); }, [room.id]);
+
+  const present = [...new Set(messages.map(m => m.thread).filter(Boolean))];
+  const shown = messages.filter(m =>
+    (thread === 'all' || m.thread === thread) &&
+    (!search || (m.originalText + (Object.values(m.translations || {}).join(' '))).toLowerCase().includes(search.toLowerCase()))
+  );
+
+  const go = () => {
+    if (!text.trim()) return;
+    send(room, text, replyTo, thread === 'all' ? null : thread);
+    setText('');
+    setReplyTo(null);
+  };
+
+  const themeClasses = {
+    slate: 'bg-slate-50',
+    blue: 'bg-gradient-to-b from-blue-50/70 to-indigo-50/50',
+    emerald: 'bg-gradient-to-b from-emerald-50/60 to-teal-50/40',
+    warm: 'bg-gradient-to-b from-amber-50/60 to-orange-50/30',
+    dark: 'bg-slate-900',
+  };
+
+  return (
+    <main
+      className="flex-1 flex flex-col h-full relative min-w-0 transition-colors duration-300"
+      style={{ backgroundColor: 'var(--bg-chat-body)' }}
+    >
+      {/* Header */}
+      <header
+        className="px-6 flex-shrink-0 relative transition-colors duration-300"
+        style={{ backgroundColor: 'var(--bg-chat-header)', borderBottom: '1px solid var(--border-main)' }}
+      >
+        <div className="h-16 flex items-center justify-between">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <i className={`fa-solid ${room.type === 'group' ? 'fa-users' : 'fa-user'} text-slate-400`}></i>
+              <h2
+                onClick={() => room.type === 'direct' && ctx.openProfile(room.id.replace('user-', ''))}
+                className={`text-lg font-bold truncate ${room.type === 'direct' ? 'cursor-pointer hover:text-brand-600' : ''}`}
+                style={{ color: 'var(--text-primary)' }}
+                title={room.type === 'direct' ? 'Xem hồ sơ' : ''}
+              >
+                {room.name}
+              </h2>
+              <span className="text-sm">{room.flags}</span>
+            </div>
+            <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              {room.type === 'group' ? (
+                <>{room.members} thành viên • <span className="text-brand-600 font-medium"><i className="fa-solid fa-star text-amber-400"></i> Glossary: {room.domain}</span></>
+              ) : 'Trò chuyện cá nhân'}
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div
+              className="hidden md:flex rounded-lg p-0.5 text-[11px] font-semibold border transition-colors"
+              style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-main)' }}
+              title="Cách hiển thị tin nhắn"
+            >
+              {[['orig', 'Gốc'], ['both', 'Song ngữ'], ['trans', 'Dịch']].map(([k, l]) => (
+                <button
+                  key={k}
+                  onClick={() => setMode(k)}
+                  className="px-2.5 py-1 rounded-md transition"
+                  style={
+                    mode === k
+                      ? { backgroundColor: 'var(--bg-card)', color: 'var(--text-secondary)', boxShadow: '0 1px 2px rgba(0,0,0,0.1)' }
+                      : { color: 'var(--text-muted)' }
+                  }
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={toggleAI}
+              role="switch"
+              aria-checked={aiOn}
+              title={aiOn ? 'Bấm để tắt AI dịch' : 'Bấm để bật AI dịch'}
+              className={`px-3 py-1 border rounded-full text-xs font-semibold items-center gap-1.5 hidden md:flex transition ${aiOn ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-slate-100 text-slate-500 border-slate-300 hover:bg-slate-200'}`}
+            >
+              <span className={`w-2 h-2 rounded-full ${aiOn ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
+              {aiOn ? 'AI đang bật' : 'AI đã tắt'}
+            </button>
+            <div className="flex items-center gap-4 text-slate-400 text-lg border-l pl-4" style={{ borderColor: 'var(--border-main)' }}>
+              <i className="fa-solid fa-phone hover:text-brand-600 cursor-pointer"></i>
+              <i className="fa-solid fa-video hover:text-brand-600 cursor-pointer"></i>
+              <i onClick={() => setSearching(!searching)} className={`fa-solid fa-magnifying-glass cursor-pointer ${searching ? 'text-brand-600' : 'hover:text-brand-600'}`}></i>
+            </div>
+          </div>
+        </div>
+
+        {/* Thread filter */}
+        {present.length > 0 && (
+          <div className="pb-2.5 flex items-center gap-1.5 overflow-x-auto text-xs">
+            <span className="text-slate-400 mr-1 shrink-0">
+              <i className="fa-solid fa-diagram-project mr-1"></i>Luồng:
+            </span>
+            {['all', ...present].map(t => (
+              <button
+                key={t}
+                onClick={() => setThread(t)}
+                className={`shrink-0 px-2.5 py-1 rounded-full border font-semibold transition ${thread === t ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+              >
+                {t === 'all' ? 'Tất cả' : THREADS[t]?.label || t}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Search bar */}
+        {searching && (
+          <div className="absolute top-16 right-0 w-72 bg-white border border-slate-200 shadow-lg p-2 rounded-bl-xl z-20 flex gap-2">
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Tìm trong đoạn chat (gốc & dịch)..."
+              className="flex-1 bg-slate-50 border border-slate-200 rounded p-1.5 text-sm focus:outline-none focus:border-brand-500"
+              autoFocus
+            />
+            <button onClick={() => { setSearching(false); setSearch(''); }} className="text-slate-400 hover:text-slate-700 px-2">
+              <i className="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        )}
+      </header>
+
+      {/* Messages area */}
+      <div
+        className="flex-1 overflow-y-auto p-6 transition-colors duration-300"
+        style={{ backgroundColor: 'var(--bg-chat-body)' }}
+      >
+        {shown.length === 0 && (
+          <div className="h-full flex flex-col items-center justify-center text-slate-400 text-sm gap-2">
+            <i className="fa-regular fa-comments text-3xl"></i>
+            {search ? 'Không có tin nhắn khớp với từ khóa.' : 'Chưa có tin nhắn. Hãy gửi tin đầu tiên.'}
+          </div>
+        )}
+        {shown.map(m => (
+          <ChatBubble key={m.id} msg={m} mode={mode} onReply={setReplyTo} onEdit={onEdit} onRetry={onRetry} onClarify={onClarify} />
+        ))}
+        <div ref={endRef} />
+      </div>
+
+      {/* Input area */}
+      <div
+        className="p-4 transition-colors duration-300 flex-shrink-0 relative"
+        style={{ backgroundColor: 'var(--bg-chat-input)', borderTop: '1px solid var(--border-main)' }}
+      >
+        {picker && (
+          <>
+            <div className="fixed inset-0 z-20" onClick={() => setPicker(null)}></div>
+            <div className="pop absolute bottom-full left-4 mb-2 z-30 w-80 bg-white border border-slate-200 rounded-xl shadow-xl p-3">
+              {picker === 'emoji' ? <EmojiPicker onPick={insertEmoji} /> : <GifPicker onPick={g => { sendGif(room, g); setPicker(null); }} />}
+            </div>
+          </>
+        )}
+
+        {!aiOn && (
+          <div className="mb-2 mx-4 text-xs text-slate-600 bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
+            <span><i className="fa-solid fa-power-off mr-1.5"></i>AI đang tắt: tin gửi đi giữ nguyên bản, không được dịch.</span>
+            <button onClick={toggleAI} className="font-semibold text-brand-600 hover:underline">Bật lại</button>
+          </div>
+        )}
+
+        {replyTo && (
+          <div className="mb-2 bg-slate-50 border-l-4 border-brand-500 p-2 rounded-r-lg flex justify-between items-start mx-4">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-brand-700 mb-0.5">Đang trả lời {replyTo.sender.name}</div>
+              <div className="text-xs text-slate-600 truncate">{replyTo.originalText}</div>
+            </div>
+            <button onClick={() => setReplyTo(null)} className="text-slate-400 hover:text-red-500 px-2">
+              <i className="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-full px-4 py-2 focus-within:border-brand-500 focus-within:ring-1 focus-within:ring-brand-500 transition shadow-sm">
+          <input type="file" id="file-upload" className="hidden" multiple />
+          <label htmlFor="file-upload" className="text-slate-400 hover:text-brand-600 text-lg cursor-pointer" title="Đính kèm tệp">
+            <i className="fa-solid fa-circle-plus"></i>
+          </label>
+          <input type="file" id="image-upload" accept="image/*" className="hidden" multiple />
+          <label htmlFor="image-upload" className="text-slate-400 hover:text-brand-600 text-lg cursor-pointer" title="Gửi hình ảnh">
+            <i className="fa-regular fa-image"></i>
+          </label>
+          <button
+            onClick={() => setPicker(picker === 'gif' ? null : 'gif')}
+            className={`text-[11px] font-bold border-2 rounded px-1 h-5 flex items-center transition ${picker === 'gif' ? 'text-brand-600 border-brand-600' : 'text-slate-400 border-slate-400 hover:text-brand-600 hover:border-brand-600'}`}
+            title="Chọn GIF"
+          >
+            GIF
+          </button>
+          <button
+            onClick={() => setPicker(picker === 'emoji' ? null : 'emoji')}
+            className={`text-lg transition ${picker === 'emoji' ? 'text-amber-500' : 'text-slate-400 hover:text-amber-500'}`}
+            title="Biểu tượng cảm xúc"
+          >
+            <i className="fa-regular fa-face-smile"></i>
+          </button>
+
+          {recording ? (
+            <div className="flex-1 flex items-center gap-2 text-sm text-red-500 font-medium">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
+              Đang ghi âm... sẽ phiên âm và dịch khi gửi
+            </div>
+          ) : (
+            <input
+              ref={inputRef}
+              type="text"
+              value={text}
+              onChange={e => setText(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && go()}
+              placeholder={aiOn ? `Nhập tiếng Việt, AI sẽ dịch sang ${{ EN: 'tiếng Anh', JA: 'tiếng Nhật' }[room.lang] || room.lang}...` : 'AI đang tắt, tin sẽ gửi nguyên bản...'}
+              className="flex-1 bg-transparent focus:outline-none text-sm py-1.5 px-2 text-slate-800 placeholder-slate-400"
+            />
+          )}
+
+          <button
+            onClick={() => setRecording(!recording)}
+            className={`text-lg ml-1 ${recording ? 'text-red-500' : 'text-slate-400 hover:text-red-500'}`}
+            title="Ghi âm (STT → dịch)"
+          >
+            <i className={`fa-solid ${recording ? 'fa-stop' : 'fa-microphone'}`}></i>
+          </button>
+          <button
+            onClick={go}
+            disabled={!text.trim()}
+            className={`text-xl ml-2 ${text.trim() ? 'text-brand-600 hover:text-brand-700' : 'text-slate-300'}`}
+            title="Gửi"
+          >
+            <i className="fa-solid fa-paper-plane"></i>
+          </button>
+        </div>
+        <p className="text-[10px] text-slate-400 mt-1.5 text-center">Mẹo demo: gõ <code>/fail</code> cuối tin để thử trạng thái dịch lỗi.</p>
+      </div>
+    </main>
+  );
+}

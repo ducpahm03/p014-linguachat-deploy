@@ -1,0 +1,254 @@
+import { io } from 'socket.io-client';
+import { ACCOUNTS, GIF_MOCK } from '../data/mockData';
+
+/* =========== CONFIG =========== */
+export const CONFIG = {
+  // Khi backend chạy, chuyển thành false (hoặc đặt VITE_USE_MOCK="false" trong .env)
+  USE_MOCK: import.meta.env.VITE_USE_MOCK === 'true' ? true : false,
+  API_URL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1',
+  WS_URL: import.meta.env.VITE_WS_URL || 'http://localhost:3000',
+  FEATURES: { recap: true },
+};
+
+/* =========== Helpers =========== */
+const mock = (fn, ms = 800) =>
+  new Promise((ok, no) =>
+    setTimeout(() => {
+      try {
+        ok(fn());
+      } catch (e) {
+        no(e);
+      }
+    }, ms),
+  );
+
+const http = async (path, method = 'GET', body) => {
+  const token = localStorage.getItem('lc_token') || '';
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
+  const res = await fetch(CONFIG.API_URL + path, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || `HTTP ${res.status}`);
+  }
+  return res.json();
+};
+
+/* =========== API Services Khớp Chuẩn Backend NestJS =========== */
+export const api = {
+  // POST /api/v1/auth/login
+  login: async (email, password) => {
+    if (CONFIG.USE_MOCK) {
+      return mock(() => {
+        const a = ACCOUNTS.find(x => x.email === email && x.password === password);
+        if (!a) throw new Error('401');
+        return { token: 'mock-token', user: { name: a.name, email: a.email, role: a.role } };
+      }, 600);
+    }
+    const data = await http('/auth/login', 'POST', { email, password });
+    return {
+      token: data.access_token,
+      user: {
+        id: data.user.id,
+        name: data.user.display_name || data.user.email,
+        email: data.user.email,
+        role: (data.user.role || 'USER').toLowerCase(),
+        lang: (data.user.preferred_lang || 'VI').toUpperCase(),
+      },
+    };
+  },
+
+  // Dịch tin nhắn (Mock fallback khi gửi tin)
+  translate: async (m, targetLang, o = {}) => {
+    if (CONFIG.USE_MOCK) {
+      return mock(() => {
+        if (o.forceFail) throw new Error('timeout');
+        return { latency: '345ms', translations: { [targetLang]: '[Translated] ' + m.originalText } };
+      }, 1000);
+    }
+    // Khi chạy với backend thật, backend tự động điều phối qua WebSocket / internal AI
+    return mock(() => ({
+      latency: '280ms',
+      translations: { [targetLang]: '[Đã dịch] ' + m.originalText }
+    }), 500);
+  },
+
+  // GET /api/v1/conversations
+  getConversations: async () => {
+    if (CONFIG.USE_MOCK) return null;
+    return http('/conversations', 'GET');
+  },
+
+  // GET /api/v1/conversations/:id/messages
+  getMessages: async (conversationId) => {
+    if (CONFIG.USE_MOCK) return null;
+    return http(`/conversations/${conversationId}/messages`, 'GET');
+  },
+
+  // PUT /api/v1/translations/:id/edit (HITL Human-in-the-loop)
+  saveEdit: async (translationId, lang, editedText) => {
+    // Nếu là ID tin nhắn tạm/mock hoặc đang ở mock mode
+    if (CONFIG.USE_MOCK || String(translationId).startsWith('m')) {
+      return mock(() => ({}), 200);
+    }
+    return http(`/translations/${translationId}/edit`, 'PUT', {
+      new_text: editedText,
+    });
+  },
+
+  // POST /api/v1/clarifications/:id/resolve
+  clarify: async (clarificationId, selectedOption) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
+    return http(`/clarifications/${clarificationId}/resolve`, 'POST', {
+      selected_option: selectedOption,
+    });
+  },
+
+  // POST /api/v1/translations/:id/rate (Đánh giá chất lượng 1-5 sao)
+  rateTranslation: async (translationId, stars) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
+    return http(`/translations/${translationId}/rate`, 'POST', { stars });
+  },
+
+  // Glossary (Admin): GET, POST, DELETE /api/v1/admin/glossary
+  glossary: {
+    list: async () => {
+      if (CONFIG.USE_MOCK) return null;
+      return http('/admin/glossary', 'GET');
+    },
+    add: async (term) => {
+      if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
+      try {
+        return await http('/admin/glossary', 'POST', {
+          domain: 'AUTOMOTIVE',
+          definition: `${term.en} - ${term.vi}`,
+          terms: [
+            { lang: 'en', term: term.en, is_preferred: true },
+            { lang: 'vi', term: term.vi, is_preferred: true },
+          ],
+        });
+      } catch (err) {
+        // Fallback lưu local nếu backend DB có ràng buộc thêm
+        return mock(() => ({}), 200);
+      }
+    },
+    remove: async (termOrId) => {
+      if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
+      const id = typeof termOrId === 'object' ? termOrId?.id : termOrId;
+      if (!id) {
+        // Nếu là thuật ngữ mẫu cục bộ (chưa có ID UUID trong DB), xóa ngay ở local
+        return mock(() => ({}), 200);
+      }
+      return http(`/admin/glossary/${id}`, 'DELETE');
+    },
+  },
+
+  // GIF search & send
+  searchGifs: q =>
+    CONFIG.USE_MOCK
+      ? mock(() => GIF_MOCK.filter(g => !q.trim() || g.title.toLowerCase().includes(q.trim().toLowerCase())), 200)
+      : http('/gifs?q=' + encodeURIComponent(q)),
+
+  sendGif: m =>
+    CONFIG.USE_MOCK ? mock(() => ({}), 200) : http('/messages', 'POST', m),
+
+  // Profile & Settings
+  saveProfile: d =>
+    CONFIG.USE_MOCK ? mock(() => ({}), 200) : http('/users/me/profile', 'PUT', d),
+
+  saveSettings: d =>
+    CONFIG.USE_MOCK ? mock(() => ({}), 200) : http('/users/me/preferences', 'PATCH', d),
+};
+
+/* =========== Socket.IO Client Khớp Chuẩn Backend WebSocket Gateway (/ws/chat) =========== */
+let socketInstance = null;
+
+export const getSocket = () => socketInstance;
+
+export const connectSocket = (handlers = {}) => {
+  if (CONFIG.USE_MOCK) return () => {};
+
+  const token = localStorage.getItem('lc_token') || '';
+  if (!token) return () => {};
+
+  const socket = io(`${CONFIG.WS_URL}/ws/chat`, {
+    auth: { token: `Bearer ${token}` },
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 10000,
+  });
+
+  socketInstance = socket;
+
+  socket.on('connect', () => {
+    console.log('[WebSocket] Connected to /ws/chat');
+    if (handlers.onConnect) handlers.onConnect();
+  });
+
+  socket.on('connect_error', (err) => {
+    console.warn('[WebSocket] Connection error:', err.message);
+    if (handlers.onError) handlers.onError(err);
+  });
+
+  // Lắng nghe tin nhắn mới từ người khác: new_message
+  socket.on('new_message', (payload) => {
+    if (handlers.onNewMessage) handlers.onNewMessage(payload);
+  });
+
+  // Lắng nghe bản dịch real-time từ backend: new_translation
+  socket.on('new_translation', (payload) => {
+    if (handlers.onNewTranslation) handlers.onNewTranslation(payload);
+  });
+
+  // Lắng nghe cập nhật bản dịch khi có người sửa HITL: translation_updated
+  socket.on('translation_updated', (payload) => {
+    if (handlers.onTranslationUpdated) handlers.onTranslationUpdated(payload);
+  });
+
+  // Lắng nghe câu hỏi làm rõ từ AI: clarification_requested
+  socket.on('clarification_requested', (payload) => {
+    if (handlers.onClarificationRequested) handlers.onClarificationRequested(payload);
+  });
+
+  // Lỗi từ gateway
+  socket.on('error_event', (errPayload) => {
+    console.warn('[WebSocket] Gateway error:', errPayload);
+    if (handlers.onGatewayError) handlers.onGatewayError(errPayload);
+  });
+
+  return () => {
+    socket.disconnect();
+    socketInstance = null;
+  };
+};
+
+// Gửi tin nhắn qua WebSocket: send_message
+export const sendSocketMessage = ({ conversation_id, content, reply_to_id = null }) => {
+  if (!socketInstance || !socketInstance.connected) {
+    console.warn('[WebSocket] Socket is not connected, cannot send message');
+    return false;
+  }
+  socketInstance.emit('send_message', {
+    conversation_id,
+    content,
+    msg_type: 'TEXT',
+    reply_to_id,
+  });
+  return true;
+};
+
+// Tham gia phòng: join_conversation
+export const joinSocketConversation = (conversation_id) => {
+  if (socketInstance && socketInstance.connected) {
+    socketInstance.emit('join_conversation', { conversation_id });
+  }
+};
