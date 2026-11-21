@@ -5,12 +5,11 @@
 ```mermaid
 graph TB
     User([User]) --> UI[Frontend<br/>ReactJS]
-    UI -->|REST API| API[Backend]
-    API --> Agent[]
-    Agent --> LLM[LLM Service]
-    Agent --> Tools[Agent Tools]
-    Tools --> DB[(Database)]
-    Agent --> VS[Vector Store]
+    UI -->|REST API| API[Backend<br/>NestJS]
+    API --> Agent[Agent]
+    Agent --> LLM[LLM<br/>OpenAI, Claude and Gemini]
+    Agent --> DB[(Database<br/>PostgreSQL)]
+    Agent --> VS[Vector Store<br/>...]
 ```
 
 ## Agent Flow
@@ -42,9 +41,9 @@ graph LR
 
 | Component | Technology | Purpose |
 |-----------|-----------|---------|
-| Frontend | ReactJS | User interface |
-| Backend | NodeJS | API server |
-| Agent |  | AI agent orchestration |
-| LLM |  | Language model |
-| Database |  | Data persistence |
-| Vector Store |  | RAG / embeddings |
+| Frontend | ReactJS | Giao diện người dùng |
+| Backend | NestJS | Máy chủ API |
+| Agent | ... | Điều phối các tác vụ của tác nhân AI |
+| LLM | OpenAI, Claude and Gemini | Mô hình ngôn ngữ |
+| Database | PostgreSQL | Lưu trữ dữ liệu |
+| Vector Store | ... | Lưu trữ vector phục vụ RAG và embedding |
