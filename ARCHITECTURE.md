@@ -2,75 +2,30 @@
 
 ## System Overview
 
-Đây ứng dụng chat cộng tác doanh nghiệp có AI Agent dịch tin nhắn đa ngôn ngữ ngay trong hội thoại, giữ bản gốc để người nhận có thể đối chiếu và chọn hiển thị theo tùy chọn ngôn ngữ của mình. Frontend dự kiến dùng ReactJS; backend dùng NodeJS và AI Agent hiện cấu hình OpenAI, với model phân loại. Thiết kế hướng tới truyền tin realtime và xử lý nội dung trong phiên người dùng; trong repo hiện tại, frontend mới có hướng dẫn khởi tạo, backend mới có API REST và agent mẫu, nên WebSocket, dịch thuật, glossary và memory hội thoại vẫn là các phần cần triển khai chứ chưa phải tính năng đang chạy.
+Đây là ứng dụng chat cộng tác doanh nghiệp có AI Agent hỗ trợ dịch tin nhắn đa ngôn ngữ trong hội thoại. Theo sơ đồ thành phần hiện tại, hệ thống gồm Frontend dùng ReactJS, Backend cung cấp REST API, Agent điều phối tác vụ AI, các dịch vụ LLM (OpenAI, Claude và Gemini), PostgreSQL và Vector Store. Sơ đồ mô tả các thành phần và mối liên hệ ở mức tổng quan; chi tiết triển khai của Agent và Vector Store chưa được xác định trong bảng Component Details.
 
 ## Architecture Diagram
 
 ```mermaid
 graph TB
-    subgraph Frontend
-        UI[React/Next.js UI]
-    end
-
-    subgraph Backend[FastAPI Backend]
-        API[API Routes]
-        Agent[LangGraph Agent]
-        LLM[LLM Service]
-        Tools[Agent Tools]
-    end
-
-    subgraph Data[Data Layer]
-        DB[(Database)]
-        Vector[Vector Store]
-    end
-
-    UI -->|HTTP/REST| API
-    API --> Agent
-    Agent --> LLM
-    Agent --> Tools
-    Agent --> Vector
-    Tools --> DB
-    API --> DB
+    User([User]) --> UI[Frontend<br/>ReactJS]
+    UI -->|REST API| API[Backend<br/>NesJS]
+    API --> Agent[Agent]
+    Agent --> LLM[LLM<br/>OpenAI, Claude and Gemini]
+    Agent --> DB[(Database<br/>PostgreSQL)]
+    Agent --> VS[Vector Store<br/>...]
 ```
 
 ## Components
 
-### 1. Frontend (React/Next.js)
-- **Purpose:** [mô tả]
-- **Key Features:** [danh sách]
-- **State Management:** [approach]
-
-### 2. Backend (FastAPI)
-- **Purpose:** [mô tả]
-- **API Design:** RESTful
-- **Authentication:** [JWT/None]
-
-### 3. AI Agent (LangGraph)
-- **Agent Type:** [ReAct / Plan-and-Execute / Custom]
-- **State:** [mô tả state schema]
-- **Nodes:** [danh sách nodes]
-- **Tools:** [danh sách tools]
-- **Flow:**
-
-```mermaid
-graph LR
-    START --> A[Node A]
-    A --> B{Decision}
-    B -->|Yes| C[Node C]
-    B -->|No| D[Node D]
-    C --> E[END]
-    D --> E
-```
-
-### 4. Database
-- **Type:** [PostgreSQL / SQLite]
-- **Tables:** [danh sách]
-- **Migrations:** Alembic
-
-### 5. Vector Store
-- **Type:** [ChromaDB / FAISS / Pinecone]
-- **Embeddings:** [model]
-- **Purpose:** [RAG / similarity search]
+| Component | Technology |
+|-----------|------------|
+| Frontend | ReactJS |
+| Backend | NesJS |
+| Agent | ... |
+| LLM | OpenAI, Claude and Gemini |
+| Database | PostgreSQL |
+| Vector Store | ... |
 
 ## Data Flow
 
@@ -85,26 +40,14 @@ graph LR
 
 ```mermaid
 graph LR
-    subgraph Docker
-        FE[Frontend Container]
-        BE[Backend Container]
-        DB_C[Database Container]
-    end
-    FE --> BE --> DB_C
+    FE[Frontend<br/>ReactJS] -->|REST API| BE[Backend<br/>NesJS]
+    BE --> Agent[Agent]
+    Agent --> DB[PostgreSQL]
+    Agent --> VS[Vector Store]
 ```
 
 ## Security
 
-- API keys stored in `.env` (never commit)
-- Input validation via Pydantic
-- Rate limiting on API endpoints
-- CORS configured for frontend domain
-
-## Design Decisions
-
-| Decision | Choice | Reason |
-|----------|--------|--------|
-| Framework | FastAPI | Async, auto-docs, type-safe |
-| Agent | LangGraph | Flexible state management |
-| Database | [choice] | [reason] |
-| Frontend | Next.js | [reason] |
+- Lưu khóa API trong tệp `.env` và không đưa tệp này vào commit.
+- Giới hạn tần suất gửi yêu cầu đến các API endpoint.
+- Cấu hình CORS để cho phép tên miền của frontend truy cập backend.
