@@ -5,7 +5,7 @@
 ```mermaid
 graph TB
     User([User]) --> UI[Frontend<br/>ReactJS]
-    UI -->|REST API| API[Backend<br/>NesJS]
+    UI -->|REST API| API[Backend<br/>NestJS]
     API --> Agent[Agent]
     Agent --> LLM[LLM<br/>OpenAI, Claude and Gemini]
     Agent --> DB[(Database<br/>PostgreSQL)]
@@ -42,7 +42,7 @@ graph LR
 | Component | Technology | Purpose |
 |-----------|-----------|---------|
 | Frontend | ReactJS | Giao diện người dùng |
-| Backend | NesJS | Máy chủ API |
+| Backend | NestJS | Máy chủ API |
 | Agent | ... | Điều phối các tác vụ của tác nhân AI |
 | LLM | OpenAI, Claude and Gemini | Mô hình ngôn ngữ |
 | Database | PostgreSQL | Lưu trữ dữ liệu |
