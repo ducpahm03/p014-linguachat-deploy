@@ -1,0 +1,145 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* CSS Variables cho Theme toàn diện */
+:root {
+  --bg-app: #f1f5f9;
+  --bg-sidebar: #ffffff;
+  --bg-chat-header: #ffffff;
+  --bg-chat-body: #f8fafc;
+  --bg-chat-input: #ffffff;
+  --bg-card: #ffffff;
+  --bg-bubble-orig: #f8fafc;
+  --bg-bubble-trans: #eff6ff;
+  --border-main: #e2e8f0;
+  --border-light: #f1f5f9;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+}
+
+/* Theme VS Code Dark */
+[data-theme='dark'] {
+  --bg-app: #181818;
+  --bg-sidebar: #1f242c;
+  --bg-chat-header: #1f242c;
+  --bg-chat-body: #181b20;
+  --bg-chat-input: #1f242c;
+  --bg-card: #252b36;
+  --bg-bubble-orig: #252b36;
+  --bg-bubble-trans: #1e3a5f;
+  --border-main: #2e3644;
+  --border-light: #252b36;
+  --text-primary: #e2e8f0;
+  --text-secondary: #93c5fd;
+  --text-muted: #8492a6;
+}
+
+[data-theme='dark'] .bg-white {
+  background-color: var(--bg-card) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-main) !important;
+}
+
+[data-theme='dark'] .bg-slate-50 {
+  background-color: var(--bg-chat-body) !important;
+}
+
+[data-theme='dark'] .text-slate-800,
+[data-theme='dark'] .text-slate-900,
+[data-theme='dark'] .text-slate-700 {
+  color: var(--text-primary) !important;
+}
+
+[data-theme='dark'] .text-slate-600,
+[data-theme='dark'] .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+[data-theme='dark'] .border-slate-200,
+[data-theme='dark'] .border-slate-100 {
+  border-color: var(--border-main) !important;
+}
+
+[data-theme='dark'] .bg-brand-50\/40 {
+  background-color: rgba(30, 58, 95, 0.45) !important;
+}
+
+[data-theme='dark'] .bg-slate-50\/70 {
+  background-color: rgba(37, 43, 54, 0.7) !important;
+}
+
+[data-theme='dark'] .bg-slate-100 {
+  background-color: #2b3240 !important;
+}
+
+[data-theme='dark'] input,
+[data-theme='dark'] textarea,
+[data-theme='dark'] select {
+  background-color: #1f242c !important;
+  color: #e2e8f0 !important;
+  border-color: var(--border-main) !important;
+}
+
+/* Theme Xanh thanh lịch */
+[data-theme='blue'] {
+  --bg-app: #e0e7ff;
+  --bg-sidebar: #f8faff;
+  --bg-chat-header: #ffffff;
+  --bg-chat-body: #f0f4ff;
+  --bg-chat-input: #ffffff;
+  --bg-card: #ffffff;
+  --bg-bubble-orig: #f8faff;
+  --bg-bubble-trans: #e8f0fe;
+  --border-main: #c7d2fe;
+  --border-light: #e0e7ff;
+  --text-primary: #1e293b;
+  --text-secondary: #4338ca;
+  --text-muted: #818cf8;
+}
+
+/* Theme Xanh ngọc dịu mắt */
+[data-theme='emerald'] {
+  --bg-app: #d1fae5;
+  --bg-sidebar: #f0fdf4;
+  --bg-chat-header: #ffffff;
+  --bg-chat-body: #f0fdf4;
+  --bg-chat-input: #ffffff;
+  --bg-card: #ffffff;
+  --bg-bubble-orig: #f0fdf4;
+  --bg-bubble-trans: #dcfce7;
+  --border-main: #a7f3d0;
+  --border-light: #ecfdf5;
+  --text-primary: #064e3b;
+  --text-secondary: #047857;
+  --text-muted: #6ee7b7;
+}
+
+/* Theme Cát ấm */
+[data-theme='warm'] {
+  --bg-app: #fef3c7;
+  --bg-sidebar: #fffbeb;
+  --bg-chat-header: #ffffff;
+  --bg-chat-body: #fefce8;
+  --bg-chat-input: #ffffff;
+  --bg-card: #ffffff;
+  --bg-bubble-orig: #fffdf5;
+  --bg-bubble-trans: #fef3c7;
+  --border-main: #fde68a;
+  --border-light: #fef9c3;
+  --text-primary: #78350f;
+  --text-secondary: #b45309;
+  --text-muted: #d97706;
+}
+
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+[data-theme='dark'] ::-webkit-scrollbar-thumb { background: #424242; }
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.pop { animation: pop .2s ease-out; }
