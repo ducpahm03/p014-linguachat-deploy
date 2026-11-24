@@ -67,7 +67,25 @@ uvicorn src.main:app --reload --port 8000
 ```
 
 - Swagger UI: `http://localhost:8000/docs`
-- Kiến trúc hệ thống: xem [`docs/architecture_diagram.md`](docs/architecture_diagram.md)
+- Kiến trúc hệ thống: xem [`ARCHITECTURE.md`](ARCHITECTURE.md) và [`docs/architecture_diagram.md`](docs/architecture_diagram.md)
+- Chiến lược kiểm thử: xem [`docs/testing_strategy.md`](docs/testing_strategy.md)
+
+## 🧪 Kiểm thử (Testing)
+
+Hệ thống áp dụng chiến lược kiểm thử Unit Test Mock-First (không tốn chi phí gọi LLM, thời gian chạy < 15 giây) và khung đánh giá AI:
+
+```bash
+# Chạy toàn bộ Unit Tests
+pytest tests/ -v
+
+# Chạy kiểm thử kèm đo độ bao phủ (Coverage)
+pytest tests/ --cov=src --cov-report=term-missing
+
+# Chạy khung đánh giá chất lượng AI (AI Evaluation)
+python eval/run_eval.py
+```
+
+Chi tiết ma trận kiểm thử và tiêu chuẩn chấp nhận xem tại [`docs/testing_strategy.md`](docs/testing_strategy.md).
 
 ## 📂 Deliverables & Documentation (Gate G1)
 
