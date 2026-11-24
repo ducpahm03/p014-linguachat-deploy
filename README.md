@@ -112,10 +112,10 @@ Chi tiết ma trận kiểm thử và tiêu chuẩn chấp nhận xem tại [`do
 
 | Thành viên | Vai trò | Trách nhiệm |
 |---|---|---|
-| *(Điền tên)* | Team Lead / AI Agent | Quản trị dự án, thiết kế LangGraph pipeline |
-| *(Điền tên)* | Backend Engineer | API FastAPI, WebSocket, Database & Caching |
-| *(Điền tên)* | Frontend Engineer | React Chat UI, tương tác song ngữ & Toggle |
-| *(Điền tên)* | DevOps & QA | Docker, CI/CD, Benchmark BLEU & Evaluation |
+| *(Điền tên)* |  |  |
+| *(Điền tên)* |  |  |
+| *(Điền tên)* |  |  |
+| *(Điền tên)* |  |  |
 
 ## 📄 License
 
