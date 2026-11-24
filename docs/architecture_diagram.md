@@ -41,9 +41,9 @@ graph LR
 
 | Component | Technology | Purpose |
 |-----------|-----------|---------|
-| Frontend | ReactJS | Giao diện người dùng |
-| Backend | NestJS | Máy chủ API |
-| Agent | ... | Điều phối các tác vụ của tác nhân AI |
-| LLM | OpenAI, Claude and Gemini | Mô hình ngôn ngữ |
-| Database | PostgreSQL | Lưu trữ dữ liệu |
-| Vector Store | ... | Lưu trữ vector phục vụ RAG và embedding |
+| Frontend | ReactJS | Giao diện người dùng End-User Chat và Admin Portal |
+| Backend | NestJS | Máy chủ API RESTful và WebSocket Gateway điều phối hệ thống |
+| Agent | LangGraph (Python) | Điều phối các tác vụ của tác nhân AI, luồng dịch và phân tích |
+| LLM | OpenAI, Claude and Gemini | Mô hình ngôn ngữ lớn xử lý dịch thuật ngữ cảnh |
+| Database | PostgreSQL | Lưu trữ dữ liệu quan hệ (người dùng, hội thoại, tin nhắn) |
+| Vector Store | PostgreSQL (`pgvector`) | Lưu trữ vector phục vụ RAG và embedding cho Glossary chuyên ngành |
