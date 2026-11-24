@@ -161,3 +161,15 @@ graph LR
 | **Database** | PostgreSQL 16 | RDBMS vững chắc, hỗ trợ quan hệ toàn vẹn dữ liệu cho 18 bảng thực thể |
 | **Vector Store** | PostgreSQL (`pgvector`) | Tận dụng ngay cơ sở dữ liệu PostgreSQL để lưu trữ và truy vấn vector tương đồng, tinh gọn hạ tầng |
 | **In-Memory Cache** | Redis 7 | Tối ưu hóa truy vấn cache băm SHA-256 đạt tốc độ < 10 ms và quản lý context tạm thời an toàn |
+
+## Testing Strategy & Quality Assurance
+
+Hệ thống áp dụng chiến lược kiểm thử đa tầng nghiêm ngặt (xem chi tiết tại [`docs/testing_strategy.md`](docs/testing_strategy.md)):
+
+1. **Unit Testing (pytest)**:
+   - **Agent Graph & Nodes**: Kiểm thử trạng thái chuyển đổi (State Transitions), conditional edges, ReAct loop và Human-in-the-Loop tại `tests/test_agents/`.
+   - **Guardrails & Content Safety**: Xác minh cơ chế chặn Prompt Injection và lọc tin nhắn nhạy cảm độc hại tại `tests/test_guardrails.py`.
+   - **Services & Caching**: Kiểm tra tính nhất quán của hàm băm SHA-256 trên Redis Cache và chiến lược phân bổ mô hình LLM Cascade tại `tests/test_services/`.
+   - **API & Validation**: Kiểm thử Pydantic schemas, phản hồi lỗi `HTTP 422` và DTO tại `tests/test_api/`.
+2. **Mock-First Approach**: Giả lập (mock) toàn bộ phản hồi của LLM bằng `ScriptedReasoner` trong `tests/conftest.py` nhằm đảm bảo test chạy nhanh (< 15 giây), độc lập với mạng và tốn **$0 token**.
+3. **AI Evaluation (LLM-as-a-Judge)**: Đánh giá chất lượng dịch thuật tự động theo bộ `golden_dataset.yaml` với ngưỡng pass rate ≥ 80% và an toàn 100% tại `eval/`.
