@@ -207,35 +207,31 @@ export const api = {
     });
   },
 
-  // Glossary (Admin): GET, POST, DELETE /api/v1/admin/glossary
+  // Glossary (Admin): GET, POST, PATCH, DELETE /admin/glossary
   glossary: {
     list: async () => {
-      if (CONFIG.USE_MOCK) return null;
+      if (CONFIG.USE_MOCK) return [];
       return http('/admin/glossary', 'GET');
     },
     add: async (term) => {
-      if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
-      try {
-        return await http('/admin/glossary', 'POST', {
-          domain: 'AUTOMOTIVE',
-          definition: `${term.en} - ${term.vi}`,
-          terms: [
-            { lang: 'en', term: term.en, is_preferred: true },
-            { lang: 'vi', term: term.vi, is_preferred: true },
-          ],
-        });
-      } catch (err) {
-        // Fallback lưu local nếu backend DB có ràng buộc thêm
-        return mock(() => ({}), 200);
-      }
+      if (CONFIG.USE_MOCK) return mock(() => ({ id: 'gloss-' + Date.now() }), 200);
+      return http('/admin/glossary', 'POST', {
+        domain: term.domain || 'AUTOMOTIVE',
+        definition: term.definition || `${term.en} - ${term.vi}`,
+        terms: [
+          { lang: 'en', term: term.en, is_preferred: true },
+          { lang: 'vi', term: term.vi, is_preferred: true },
+        ],
+      });
+    },
+    update: async (id, payload) => {
+      if (CONFIG.USE_MOCK) return mock(() => ({ id, ...payload }), 200);
+      return http(`/admin/glossary/${id}`, 'PATCH', payload);
     },
     remove: async (termOrId) => {
       if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
       const id = typeof termOrId === 'object' ? termOrId?.id : termOrId;
-      if (!id) {
-        // Nếu là thuật ngữ mẫu cục bộ (chưa có ID UUID trong DB), xóa ngay ở local
-        return mock(() => ({}), 200);
-      }
+      if (!id) throw new Error('Thiếu ID thuật ngữ.');
       return http(`/admin/glossary/${id}`, 'DELETE');
     },
   },
