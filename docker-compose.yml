@@ -44,7 +44,8 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-linguachat}:${POSTGRES_PASSWORD:-linguachat_dev_pass}@postgres:5432/${POSTGRES_DB:-linguachat}
       REDIS_URL: redis://redis:6379/0
@@ -63,6 +64,47 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: linguachat-backend
+    profiles: ["full"]
+    ports:
+      - "3000:3000"
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-linguachat}:${POSTGRES_PASSWORD:-linguachat_dev_pass}@postgres:5432/${POSTGRES_DB:-linguachat}?schema=public
+      REDIS_URL: redis://redis:6379
+      AI_SERVICE_URL: http://ai-service:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - linguachat-net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:3000}
+        VITE_WS_URL: ${VITE_WS_URL:-http://localhost:3000}
+    container_name: linguachat-frontend
+    profiles: ["full"]
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    networks:
+      - linguachat-net
+    restart: unless-stopped
 
 volumes:
   postgres_data:
