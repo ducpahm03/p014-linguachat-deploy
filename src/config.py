@@ -34,11 +34,23 @@ class Settings(BaseSettings):
     # luôn phải có một đường tới END dù LLM cứ đòi gọi tool mãi)
     agent_max_iterations: int = Field(default=8, ge=1, le=50)
 
-    # Database
+    # Database & Cache
     database_url: str = "sqlite:///./data/app.db"
+    redis_url: str = "redis://localhost:6379/0"
 
     # Vector Store
     chroma_persist_dir: str = "./data/chroma"
+
+    # LinguaChat Internal AI Bridge (NestJS <-> Python AI Service)
+    internal_api_secret: str = ""
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+    gemini_fallback_model: str = "gemini-2.0-flash-lite"
+    anthropic_api_key: str = ""
+    default_translation_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: float = Field(default=1.5, ge=0.1, le=30.0)
+    enable_external_mt_fallback: bool = True
+    hitl_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
 
 
 @lru_cache

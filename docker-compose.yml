@@ -49,6 +49,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-linguachat}:${POSTGRES_PASSWORD:-linguachat_dev_pass}@postgres:5432/${POSTGRES_DB:-linguachat}
       REDIS_URL: redis://redis:6379/0
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-linguachat_internal_dev_secret}
     volumes:
       - ./data:/app/data
     depends_on:
@@ -79,7 +80,8 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-linguachat}:${POSTGRES_PASSWORD:-linguachat_dev_pass}@postgres:5432/${POSTGRES_DB:-linguachat}?schema=public
       REDIS_URL: redis://redis:6379
-      AI_SERVICE_URL: http://ai-service:8000
+      AI_SERVICE_URL: http://ai-service:8000/internal/v1
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-linguachat_internal_dev_secret}
     depends_on:
       postgres:
         condition: service_healthy

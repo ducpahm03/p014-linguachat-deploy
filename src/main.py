@@ -3,8 +3,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from src.api.routes import router
+from src.api.internal_routes import internal_router
 from src.config import get_settings
+
+try:
+    from src.api.routes import router as legacy_router
+except ImportError:  # pragma: no cover
+    legacy_router = None
 
 
 @asynccontextmanager
@@ -16,9 +21,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="AI20K Agent",
-    description="AI Agent built with LangGraph",
-    version="1.0.0",
+    title="LinguaChat AI Service",
+    description="Realtime Multilingual Chat Translation & Post-Analysis Agent (LangGraph)",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -31,7 +36,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(router, prefix="/api/v1")
+if legacy_router is not None:
+    app.include_router(legacy_router, prefix="/api/v1")
+app.include_router(internal_router, prefix="/internal/v1")
 
 
 @app.get("/health")
