@@ -5,7 +5,7 @@ import ChatBubble from './ChatBubble';
 import EmojiPicker from '../ui/EmojiPicker';
 import GifPicker from '../ui/GifPicker';
 
-export default function ChatArea({ room, messages, send, onEdit, onRetry, onClarify, mode, setMode, aiOn, toggleAI, sendGif, theme = 'slate' }) {
+export default function ChatArea({ room, messages, send, onEdit, onRetry, onClarify, mode, setMode, aiOn, toggleAI, sendGif, theme = 'slate', onManageMembers }) {
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   const [searching, setSearching] = useState(false);
@@ -75,7 +75,21 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
             </div>
             <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
               {room.type === 'group' ? (
-                <>{room.members} thành viên • <span className="text-brand-600 font-medium"><i className="fa-solid fa-star text-amber-400"></i> Glossary: {room.domain}</span></>
+                <>
+                  {room.members || 2} thành viên •{' '}
+                  <span className="text-brand-600 font-medium">
+                    <i className="fa-solid fa-star text-amber-400"></i> Glossary: {room.domain || 'GENERAL'}
+                  </span>
+                  {onManageMembers && (
+                    <button
+                      type="button"
+                      onClick={() => onManageMembers(room)}
+                      className="ml-2 text-brand-600 hover:underline font-semibold"
+                    >
+                      + Quản lý thành viên
+                    </button>
+                  )}
+                </>
               ) : 'Trò chuyện cá nhân'}
             </div>
           </div>
