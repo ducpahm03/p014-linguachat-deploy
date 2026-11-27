@@ -5,7 +5,7 @@ import ChatBubble from './ChatBubble';
 import EmojiPicker from '../ui/EmojiPicker';
 import GifPicker from '../ui/GifPicker';
 
-export default function ChatArea({ room, messages, send, onEdit, onRetry, onClarify, mode, setMode, aiOn, toggleAI, sendGif, theme = 'slate', onManageMembers }) {
+export default function ChatArea({ room, messages, send, onEdit, onRetry, onClarify, onRate, onFeedback, mode, setMode, aiOn, toggleAI, sendGif, theme = 'slate', onManageMembers }) {
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   const [searching, setSearching] = useState(false);
@@ -179,7 +179,7 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
           </div>
         )}
         {shown.map(m => (
-          <ChatBubble key={m.id} msg={m} mode={mode} onReply={setReplyTo} onEdit={onEdit} onRetry={onRetry} onClarify={onClarify} />
+          <ChatBubble key={m.id} msg={m} mode={mode} onReply={setReplyTo} onEdit={onEdit} onRetry={onRetry} onClarify={onClarify} onRate={onRate} onFeedback={onFeedback} />
         ))}
         <div ref={endRef} />
       </div>

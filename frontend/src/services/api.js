@@ -190,10 +190,21 @@ export const api = {
     });
   },
 
-  // POST /api/v1/translations/:id/rate (Đánh giá chất lượng 1-5 sao)
-  rateTranslation: async (translationId, stars) => {
-    if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
-    return http(`/translations/${translationId}/rate`, 'POST', { stars });
+  // POST /translations/:id/rate (Đánh giá chất lượng 1-5 sao)
+  rateTranslation: async (translationId, score) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({ score }), 200);
+    return http(`/translations/${translationId}/rate`, 'POST', { score: Number(score) });
+  },
+
+  // POST /feedbacks (Tạo phản hồi lỗi thuật ngữ chờ Admin duyệt PENDING)
+  createFeedback: async ({ translation_id, feedback_type = 'TERM_ERROR', comment, suggested_text }) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({ id: 'fb-' + Date.now(), status: 'PENDING' }), 200);
+    return http('/feedbacks', 'POST', {
+      translation_id,
+      feedback_type,
+      comment,
+      ...(suggested_text ? { suggested_text } : {}),
+    });
   },
 
   // Glossary (Admin): GET, POST, DELETE /api/v1/admin/glossary
