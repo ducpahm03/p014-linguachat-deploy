@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { AppCtx } from './contexts/AppContext';
-import { U, ROOMS, INITIAL_MESSAGES, GLOSSARY0 } from './data/mockData';
+import { GLOSSARY0 } from './data/mockData';
 import { api, connectSocket, CONFIG } from './services/api';
 import { Toast } from './components/ui/Common';
 import LoginScreen from './components/auth/LoginScreen';
@@ -10,11 +10,75 @@ import ChatArea from './components/chat/ChatArea';
 import RecapView from './components/chat/RecapView';
 import SettingsModal from './components/modals/SettingsModal';
 import ProfileModal from './components/modals/ProfileModal';
+import { CreateRoomModal, ManageMembersModal } from './components/modals/CreateRoomModal';
+
+function formatTime(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function mapConversationToRoom(conv) {
+  const isGroup = (conv.type || 'GROUP').toUpperCase() === 'GROUP';
+  return {
+    id: conv.id,
+    type: isGroup ? 'group' : 'direct',
+    name: conv.title || (isGroup ? 'Nhóm chat' : 'Trò chuyện 1-1'),
+    flags: '🇻🇳🌐',
+    lang: 'EN',
+    domain: 'GENERAL',
+    members: conv.members?.length || 2,
+    unread: 0,
+    created_by: conv.created_by,
+  };
+}
+
+function mapMessageFromApi(msg, currentUser) {
+  const isMe = msg.sender_id === currentUser?.id;
+  const translationsMap = {};
+  const firstTrans = Array.isArray(msg.translations) ? msg.translations[0] : null;
+  if (Array.isArray(msg.translations)) {
+    for (const t of msg.translations) {
+      if (t.translated_text) {
+        translationsMap[(t.target_lang || 'EN').toUpperCase()] = t.translated_text;
+      }
+    }
+  }
+
+  return {
+    id: msg.id,
+    roomId: msg.conversation_id,
+    sender: isMe
+      ? { id: 'me', name: currentUser?.name || 'Tôi' }
+      : { id: msg.sender_id, name: msg.sender?.display_name || 'Thành viên' },
+    originalText: msg.content,
+    originalLang: (msg.source_lang || 'VI').toUpperCase(),
+    translations: Object.keys(translationsMap).length > 0 ? translationsMap : null,
+    translationId: firstTrans?.id || null,
+    engine: firstTrans?.engine || null,
+    latency: firstTrans?.latency_ms ? `${firstTrans.latency_ms}ms` : null,
+    edited: Boolean(firstTrans?.is_edited),
+    failed: firstTrans?.status === 'FAILED',
+    aiOff: false,
+    lang: (firstTrans?.target_lang || 'EN').toUpperCase(),
+    thread: msg.thread_id || null,
+    time: formatTime(msg.created_at),
+    createdAt: msg.created_at,
+    clarify:
+      msg.clarification && msg.clarification.status === 'PENDING'
+        ? {
+            id: msg.clarification.id,
+            question: msg.clarification.reason,
+            options: Array.isArray(msg.clarification.options) ? msg.clarification.options : [],
+          }
+        : null,
+  };
+}
 
 export default function App() {
-  const [roomId, setRoomId] = useState('room-1');
+  const [rooms, setRooms] = useState([]);
+  const [roomId, setRoomId] = useState(null);
   const [view, setView] = useState('chat');
-  const [messages, setMessages] = useState(INITIAL_MESSAGES);
+  const [messages, setMessages] = useState([]);
   const [glossary, setGlossary] = useState(GLOSSARY0);
   const [user, setUser] = useState(() => {
     try { return JSON.parse(localStorage.getItem('lc_user')); } catch { return null; }
@@ -30,7 +94,11 @@ export default function App() {
   };
   const logout = () => {
     api.logout().catch(() => {});
-    setUser(null); setView('chat'); setRoomId('room-1');
+    setUser(null);
+    setRooms([]);
+    setMessages([]);
+    setRoomId(null);
+    setView('chat');
     try { localStorage.removeItem('lc_user'); localStorage.removeItem('lc_token'); } catch {}
   };
 
@@ -42,18 +110,61 @@ export default function App() {
     try { return { ...d, ...(JSON.parse(localStorage.getItem('lc_settings')) || {}) }; } catch { return d; }
   });
   const [toastText, setToastText] = useState('');
-  const toast = t => { setToastText(t); setTimeout(() => setToastText(''), 2200); };
+  const toast = useCallback((t) => { setToastText(t); setTimeout(() => setToastText(''), 2500); }, []);
 
   const patch = (id, fn) => setMessages(p => p.map(m => m.id === id ? { ...m, ...(typeof fn === 'function' ? fn(m) : fn) } : m));
-  const now = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const now = () => formatTime();
 
-  // WebSocket realtime
+  // Load real conversations from GET /conversations
+  const loadConversations = useCallback(async () => {
+    if (!user) return;
+    try {
+      const list = await api.getConversations();
+      const mapped = Array.isArray(list) ? list.map(mapConversationToRoom) : [];
+      setRooms(mapped);
+      setRoomId((prev) => (prev && mapped.some((r) => r.id === prev) ? prev : mapped[0]?.id || null));
+    } catch (err) {
+      toast(err?.message || 'Không tải được danh sách phòng chat.');
+    }
+  }, [user, toast]);
+
+  useEffect(() => {
+    loadConversations();
+  }, [loadConversations]);
+
+  // Load real message history from GET /conversations/:id/messages whenever roomId changes
+  useEffect(() => {
+    if (!user || !roomId) return;
+    let cancelled = false;
+    api
+      .getMessages(roomId)
+      .then((list) => {
+        if (cancelled) return;
+        const mapped = Array.isArray(list) ? list.map((m) => mapMessageFromApi(m, user)) : [];
+        setMessages((prev) => {
+          const others = prev.filter((m) => m.roomId !== roomId);
+          return [...others, ...mapped];
+        });
+      })
+      .catch((err) => {
+        if (!cancelled) toast(err?.message || 'Không tải được lịch sử tin nhắn.');
+      });
+    return () => { cancelled = true; };
+  }, [user, roomId, toast]);
+
+  const handleCreateRoom = async (payload) => {
+    const created = await api.createConversation(payload);
+    const mapped = mapConversationToRoom(created);
+    setRooms((prev) => [mapped, ...prev]);
+    setRoomId(mapped.id);
+    setView('chat');
+    toast(`Đã tạo phòng "${mapped.name}"`);
+  };
+
+  // WebSocket realtime (will be wired completely in Part 3)
   useEffect(() => {
     if (!user) return;
-    return connectSocket(ev => {
-      if (ev.type === 'message.new') setMessages(p => p.some(m => m.id === ev.message.id) ? p : [...p, ev.message]);
-      if (ev.type === 'message.patch') patch(ev.id, ev.patch);
-    });
+    return connectSocket({});
   }, [user]);
 
   const runTranslate = (m, forceFail) => {
@@ -67,8 +178,8 @@ export default function App() {
     const forceFail = raw.includes('/fail');
     const text = raw.replace('/fail', '').trim() || raw;
     const m = {
-      roomId: room.id, id: 'm' + Date.now(), sender: U.me, originalText: text,
-      originalLang: 'VI', translations: null, failed: false, aiOff: !aiOn,
+      roomId: room.id, id: 'm' + Date.now(), sender: { id: 'me', name: user?.name || 'Tôi' }, originalText: text,
+      originalLang: settings.lang || 'VI', translations: null, failed: false, aiOff: !aiOn,
       lang: room.lang, thread, time: now(),
       replyTo: replyTo ? { senderName: replyTo.sender.name, text: replyTo.originalText } : null,
     };
@@ -79,12 +190,14 @@ export default function App() {
   const retry = id => runTranslate(messages.find(x => x.id === id));
   const edit = (id, lang, t) => {
     patch(id, m => ({ edited: true, translations: { ...(m.translations || {}), [lang]: t } }));
-    api.saveEdit(id, lang, t).catch(() => toast('Chưa lưu được phản hồi lên máy chủ'));
+    const msg = messages.find(x => x.id === id);
+    api.saveEdit(msg?.translationId || id, lang, t).catch(() => toast('Chưa lưu được phản hồi lên máy chủ'));
     toast('Đã lưu. Phản hồi gửi về hệ thống học thuật ngữ');
   };
   const clarify = (id, opt) => {
+    const msg = messages.find(x => x.id === id);
     patch(id, { clarify: null });
-    api.clarify(id, opt).catch(() => toast('Chưa gửi được lựa chọn'));
+    api.clarify(msg?.clarify?.id || id, opt).catch(() => toast('Chưa gửi được lựa chọn'));
     toast(`AI đã cập nhật bản dịch theo: ${opt}`);
   };
   const toggleAI = () => {
@@ -92,7 +205,7 @@ export default function App() {
     toast(aiOn ? 'Đã tắt AI: tin gửi đi sẽ không được dịch' : 'Đã bật AI dịch');
   };
   const sendGif = (room, gif) => {
-    const m = { roomId: room.id, id: 'm' + Date.now(), sender: U.me, originalText: '', originalLang: 'VI', translations: null, gif, time: now(), thread: null };
+    const m = { roomId: room.id, id: 'm' + Date.now(), sender: { id: 'me', name: user?.name || 'Tôi' }, originalText: '', originalLang: 'VI', translations: null, gif, time: now(), thread: null };
     setMessages(p => [...p, m]);
     api.sendGif(m).catch(() => toast('Chưa gửi được GIF'));
   };
@@ -107,30 +220,56 @@ export default function App() {
     api.saveProfile(d).catch(() => toast('Chưa lưu được hồ sơ lên máy chủ'));
     setModal(null); toast('Đã cập nhật hồ sơ');
   };
-  const openDm = id => { setRoomId('user-' + id); setView('chat'); setModal(null); };
+  const openDm = id => { setRoomId(id); setView('chat'); setModal(null); };
 
   if (!user) return <LoginScreen onLogin={login} />;
 
-  const room = ROOMS.find(r => r.id === roomId);
+  const room = rooms.find(r => r.id === roomId) || null;
 
   return (
     <AppCtx.Provider value={{ me: user, openProfile: id => setModal({ type: 'profile', id }) }}>
       <div data-theme={settings.theme || 'slate'} className="flex h-screen w-screen overflow-hidden transition-colors duration-300" style={{ backgroundColor: 'var(--bg-app)' }}>
         <LeftSidebar
-          rooms={ROOMS} activeRoomId={roomId} view={view} setView={setView}
+          rooms={rooms} activeRoomId={roomId} view={view} setView={setView}
           role={role} user={user} onLogout={logout} settings={settings} onModal={setModal}
           messages={messages} onSelectRoom={id => { setRoomId(id); setView('chat'); }}
         />
 
-        {view === 'recap' && CONFIG.FEATURES.recap
-          ? <RecapView onOpenRoom={id => { setRoomId(id); setView('chat'); }} />
-          : <ChatArea
-              room={room} messages={messages.filter(m => m.roomId === roomId)}
-              send={send} onEdit={edit} onRetry={retry} onClarify={clarify}
-              mode={mode} setMode={setMode} aiOn={aiOn} toggleAI={toggleAI} sendGif={sendGif}
-              theme={settings.theme || 'slate'}
-            />
-        }
+        {view === 'recap' && CONFIG.FEATURES.recap ? (
+          <RecapView onOpenRoom={id => { setRoomId(id); setView('chat'); }} />
+        ) : room ? (
+          <ChatArea
+            room={room}
+            messages={messages.filter(m => m.roomId === roomId)}
+            send={send}
+            onEdit={edit}
+            onRetry={retry}
+            onClarify={clarify}
+            mode={mode}
+            setMode={setMode}
+            aiOn={aiOn}
+            toggleAI={toggleAI}
+            sendGif={sendGif}
+            theme={settings.theme || 'slate'}
+            onManageMembers={(r) => setModal({ type: 'members', room: r })}
+          />
+        ) : (
+          <main className="flex-1 flex flex-col items-center justify-center text-slate-500 p-6 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center text-2xl mb-3">
+              <i className="fa-regular fa-comments"></i>
+            </div>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">Chưa có phòng chat nào được chọn</h2>
+            <p className="text-sm text-slate-500 mb-4 max-w-sm">
+              Tạo một phòng chat mới hoặc chọn phòng từ thanh bên trái để bắt đầu trò chuyện song ngữ.
+            </p>
+            <button
+              onClick={() => setModal({ type: 'create-room' })}
+              className="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm"
+            >
+              + Tạo phòng chat mới
+            </button>
+          </main>
+        )}
 
         <RightSidebar glossary={glossary} setGlossary={setGlossary} role={role} toast={toast} aiOn={aiOn} />
         <Toast text={toastText} />
@@ -140,7 +279,18 @@ export default function App() {
         )}
         {modal?.type === 'profile' && (
           <ProfileModal key={modal.id} id={modal.id} me={user} role={role} onSave={updateProfile} onClose={() => setModal(null)}
-            onDm={ROOMS.some(r => r.id === 'user-' + modal.id) ? openDm : null} />
+            onDm={rooms.some(r => r.id === modal.id) ? openDm : null} />
+        )}
+        {modal?.type === 'create-room' && (
+          <CreateRoomModal onCreate={handleCreateRoom} onClose={() => setModal(null)} />
+        )}
+        {modal?.type === 'members' && modal.room && (
+          <ManageMembersModal
+            room={modal.room}
+            onAddMember={api.addConversationMember}
+            onRemoveMember={api.removeConversationMember}
+            onClose={() => setModal(null)}
+          />
         )}
       </div>
     </AppCtx.Provider>

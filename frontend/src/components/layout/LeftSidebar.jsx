@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { ROOMS } from '../../data/mockData';
 import { Avatar } from '../ui/Common';
 import { CONFIG } from '../../services/api';
 
@@ -38,7 +37,13 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
         </div>
       )}
 
-      <div className="px-4 pt-3 shrink-0">
+      <div className="px-4 pt-3 shrink-0 space-y-2">
+        <button
+          onClick={() => onModal({ type: 'create-room' })}
+          className="w-full py-2 px-3 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition"
+        >
+          <i className="fa-solid fa-plus"></i> Tạo phòng chat mới
+        </button>
         <div className="flex gap-1 bg-slate-50 p-1 rounded-lg text-xs font-medium text-slate-600 border border-slate-100">
           {[['all', 'Tất cả'], ['group', 'Nhóm'], ['direct', 'Cá nhân']].map(([k, l]) => (
             <button
@@ -53,12 +58,17 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
       </div>
 
       <div className="flex-1 overflow-y-auto p-2 space-y-1 mt-2">
+        {list.length === 0 && (
+          <div className="text-center text-xs text-slate-400 py-8 px-4">
+            Chưa có phòng chat nào. Bấm <b>+ Tạo phòng chat mới</b> để bắt đầu.
+          </div>
+        )}
         {list.map(room => {
           const active = view === 'chat' && room.id === activeRoomId;
           const lm = last(room.id);
           const snippet = lm
-            ? (lm.gif ? '🎞️ GIF' : lm.sender.id === 'me' ? lm.originalText : (lm.translations?.VI || '...'))
-            : '...';
+            ? (lm.gif ? '🎞️ GIF' : lm.sender.id === 'me' ? lm.originalText : (Object.values(lm.translations || {})[0] || lm.originalText || '...'))
+            : 'Chưa có tin nhắn';
           return (
             <div
               key={room.id}
@@ -68,10 +78,10 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
               <div className="relative flex-shrink-0">
                 {room.type === 'group' ? (
                   <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white flex items-center justify-center text-lg shadow-sm">
-                    <i className={`fa-solid ${room.name.includes('Logistics') ? 'fa-ship' : 'fa-car'}`}></i>
+                    <i className={`fa-solid ${room.name.includes('Logistics') ? 'fa-ship' : 'fa-users'}`}></i>
                   </div>
                 ) : (
-                  <img src={room.avatar} className="w-11 h-11 rounded-xl object-cover ring-1 ring-slate-200" alt="" />
+                  <Avatar src={room.avatar} name={room.name} size={44} />
                 )}
                 <span className="absolute -bottom-1 -right-1 text-[10px] bg-white rounded-full leading-none">{room.flags}</span>
               </div>

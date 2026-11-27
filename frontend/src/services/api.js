@@ -127,16 +127,42 @@ export const api = {
     }), 500);
   },
 
-  // GET /api/v1/conversations
+  // GET /conversations
   getConversations: async () => {
-    if (CONFIG.USE_MOCK) return null;
+    if (CONFIG.USE_MOCK) return [];
     return http('/conversations', 'GET');
   },
 
-  // GET /api/v1/conversations/:id/messages
-  getMessages: async (conversationId) => {
-    if (CONFIG.USE_MOCK) return null;
-    return http(`/conversations/${conversationId}/messages`, 'GET');
+  // POST /conversations
+  createConversation: async ({ type = 'GROUP', title, member_ids = [] }) => {
+    if (CONFIG.USE_MOCK) {
+      return mock(() => ({
+        id: 'conv-' + Date.now(),
+        type,
+        title: title || 'Nhóm mới',
+        created_at: new Date().toISOString(),
+      }), 300);
+    }
+    return http('/conversations', 'POST', { type, title, member_ids });
+  },
+
+  // POST /conversations/:id/members
+  addConversationMember: async (conversationId, userId) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
+    return http(`/conversations/${conversationId}/members`, 'POST', { user_id: userId });
+  },
+
+  // DELETE /conversations/:id/members/:user_id
+  removeConversationMember: async (conversationId, userId) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
+    return http(`/conversations/${conversationId}/members/${userId}`, 'DELETE');
+  },
+
+  // GET /conversations/:id/messages
+  getMessages: async (conversationId, after) => {
+    if (CONFIG.USE_MOCK) return [];
+    const qs = after ? `?after=${encodeURIComponent(after)}` : '';
+    return http(`/conversations/${conversationId}/messages${qs}`, 'GET');
   },
 
   // PUT /api/v1/translations/:id/edit (HITL Human-in-the-loop)
