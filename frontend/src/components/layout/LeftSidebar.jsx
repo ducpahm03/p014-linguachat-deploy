@@ -26,14 +26,21 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
       </div>
 
       {CONFIG.FEATURES.recap && (
-        <div className="px-3 pt-3 shrink-0">
+        <div className="px-3 pt-3 shrink-0 space-y-1.5">
           <button
             onClick={() => setView(view === 'recap' ? 'chat' : 'recap')}
             className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition ${view === 'recap' ? 'bg-brand-600 text-white shadow' : 'text-slate-700 hover:bg-slate-100'}`}
           >
             <i className="fa-solid fa-wand-magic-sparkles"></i> Tóm tắt AI (Recap)
-            <span className={`ml-auto text-[10px] px-1.5 rounded-full ${view === 'recap' ? 'bg-white/25' : 'bg-brand-100 text-brand-700'}`}>2 mới</span>
           </button>
+          {role === 'admin' && (
+            <button
+              onClick={() => setView(view === 'admin' ? 'chat' : 'admin')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition ${view === 'admin' ? 'bg-brand-600 text-white shadow' : 'text-slate-700 hover:bg-slate-100'}`}
+            >
+              <i className="fa-solid fa-shield-halved"></i> Admin Portal
+            </button>
+          )}
         </div>
       )}
 

@@ -256,6 +256,41 @@ export const api = {
     if (d.display_mode) payload.display_mode = d.display_mode;
     return http('/users/me/preferences', 'PATCH', payload);
   },
+
+  // Admin Portal APIs (Phase 6 & Phase 7)
+  admin: {
+    listFeedbacks: async () => (CONFIG.USE_MOCK ? [] : http('/admin/feedbacks', 'GET')),
+    reviewFeedback: async (id, { status, domain }) =>
+      CONFIG.USE_MOCK
+        ? mock(() => ({ id, status }), 200)
+        : http(`/admin/feedbacks/${id}/review`, 'PATCH', {
+            status,
+            ...(domain ? { domain } : {}),
+          }),
+    listUsers: async () => (CONFIG.USE_MOCK ? [] : http('/admin/users', 'GET')),
+    updateUser: async (id, payload) =>
+      CONFIG.USE_MOCK ? mock(() => ({ id, ...payload }), 200) : http(`/admin/users/${id}`, 'PATCH', payload),
+    getMetrics: async (range = '7d') =>
+      CONFIG.USE_MOCK
+        ? mock(
+            () => ({
+              total_messages: 0,
+              cache_hit_rate: 0,
+              latency_p95_ms: 0,
+              avg_rating: null,
+              latest_bleu: null,
+              total_cost_usd: 0,
+            }),
+            200,
+          )
+        : http(`/admin/metrics?range=${encodeURIComponent(range)}`, 'GET'),
+    listLanguages: async () => (CONFIG.USE_MOCK ? [] : http('/admin/languages', 'GET')),
+    upsertLanguage: async (payload) =>
+      CONFIG.USE_MOCK ? mock(() => payload, 200) : http('/admin/languages', 'POST', payload),
+    getAgentSettings: async () => (CONFIG.USE_MOCK ? {} : http('/admin/agent-settings', 'GET')),
+    updateAgentSettings: async (payload) =>
+      CONFIG.USE_MOCK ? mock(() => payload, 200) : http('/admin/agent-settings', 'PATCH', payload),
+  },
 };
 
 /* =========== Socket.IO Client Khớp Chuẩn Backend WebSocket Gateway (/ws/chat) =========== */
