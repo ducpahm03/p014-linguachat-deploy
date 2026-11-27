@@ -132,6 +132,32 @@ export default function App() {
     loadConversations();
   }, [loadConversations]);
 
+  // Load real glossary entries from GET /admin/glossary for ADMIN
+  const loadGlossary = useCallback(async () => {
+    if (!user || user.role !== 'admin') return;
+    try {
+      const list = await api.glossary.list();
+      const mapped = (Array.isArray(list) ? list : []).map((entry) => {
+        const enTerm = entry.terms?.find((t) => t.lang === 'en')?.term || '';
+        const viTerm = entry.terms?.find((t) => t.lang === 'vi')?.term || '';
+        return {
+          id: entry.id,
+          domain: entry.domain || 'GENERAL',
+          definition: entry.definition || '',
+          en: enTerm || entry.terms?.[0]?.term || '(chưa có EN)',
+          vi: viTerm || entry.terms?.[1]?.term || entry.definition || '(chưa có VI)',
+        };
+      });
+      setGlossary(mapped);
+    } catch (err) {
+      toast(err?.message || 'Không tải được danh sách từ điển Glossary.');
+    }
+  }, [user, toast]);
+
+  useEffect(() => {
+    loadGlossary();
+  }, [loadGlossary]);
+
   // Load real message history from GET /conversations/:id/messages whenever roomId changes
   useEffect(() => {
     if (!user || !roomId) return;

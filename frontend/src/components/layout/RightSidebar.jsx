@@ -7,22 +7,43 @@ export default function RightSidebar({ glossary, setGlossary, role, toast, aiOn 
   const [tab, setTab] = useState('gloss');
   const [en, setEn] = useState('');
   const [vi, setVi] = useState('');
+  const [domain, setDomain] = useState('AUTOMOTIVE');
+  const [domainFilter, setDomainFilter] = useState('ALL');
+  const [editingId, setEditingId] = useState(null);
+  const [editDef, setEditDef] = useState('');
   const admin = role === 'admin';
 
   const add = async () => {
     if (!en.trim() || !vi.trim()) return;
-    const termPayload = { en: en.trim(), vi: vi.trim() };
-    setEn(''); setVi('');
+    const termPayload = { en: en.trim(), vi: vi.trim(), domain };
     try {
       const res = await api.glossary.add(termPayload);
-      const newTerm = { ...termPayload, id: res?.id || ('gloss-' + Date.now()) };
+      const newTerm = {
+        ...termPayload,
+        id: res?.id,
+        definition: res?.definition || `${termPayload.en} - ${termPayload.vi}`,
+      };
       setGlossary([newTerm, ...glossary]);
-      toast('Đã thêm thuật ngữ');
-    } catch {
-      setGlossary([{ ...termPayload, id: 'gloss-' + Date.now() }, ...glossary]);
-      toast('Đã thêm thuật ngữ');
+      setEn('');
+      setVi('');
+      toast('Đã thêm thuật ngữ vào Glossary.');
+    } catch (err) {
+      toast(err?.message || 'Không thể thêm thuật ngữ (kiểm tra trùng lặp hoặc quyền Admin).');
     }
   };
+
+  const saveGlossaryEdit = async (g) => {
+    try {
+      const updated = await api.glossary.update(g.id, { definition: editDef.trim() });
+      setGlossary(glossary.map((item) => (item.id === g.id ? { ...item, definition: updated?.definition ?? editDef.trim() } : item)));
+      setEditingId(null);
+      toast('Đã cập nhật thuật ngữ.');
+    } catch (err) {
+      toast(err?.message || 'Cập nhật thuật ngữ thất bại.');
+    }
+  };
+
+  const filteredGlossary = glossary.filter((g) => domainFilter === 'ALL' || g.domain === domainFilter);
 
   const tabs = [['gloss', 'Thuật ngữ'], ['state', 'Trạng thái'], ['stats', 'Chỉ số']];
   const stat = (l, v) => (
@@ -70,6 +91,15 @@ export default function RightSidebar({ glossary, setGlossary, role, toast, aiOn 
             {admin ? (
               <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
                 <div className="text-xs font-semibold text-slate-600">Thêm thuật ngữ (Admin)</div>
+                <select
+                  value={domain}
+                  onChange={(e) => setDomain(e.target.value)}
+                  className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5"
+                >
+                  <option value="AUTOMOTIVE">Ô tô (AUTOMOTIVE)</option>
+                  <option value="REAL_ESTATE">Bất động sản (REAL_ESTATE)</option>
+                  <option value="GENERAL">Chung (GENERAL)</option>
+                </select>
                 <input value={en} onChange={e => setEn(e.target.value)} placeholder="Thuật ngữ gốc (EN)" className="w-full text-sm border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500" />
                 <input value={vi} onChange={e => setVi(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()} placeholder="Bản dịch (VI)" className="w-full text-sm border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500" />
                 <button onClick={add} className="w-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold py-1.5 rounded-lg">Thêm vào từ điển</button>
@@ -79,28 +109,79 @@ export default function RightSidebar({ glossary, setGlossary, role, toast, aiOn 
                 <i className="fa-solid fa-lock mr-1"></i>Chỉ Quản trị viên được sửa từ điển. Bạn có thể sửa bản dịch trong tin nhắn để gửi phản hồi.
               </div>
             )}
+
+            <div className="flex gap-1 text-[10px] font-semibold">
+              {['ALL', 'AUTOMOTIVE', 'REAL_ESTATE', 'GENERAL'].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDomainFilter(d)}
+                  className={`flex-1 py-1 rounded border transition ${
+                    domainFilter === d ? 'bg-brand-50 border-brand-400 text-brand-700' : 'bg-white border-slate-200 text-slate-500'
+                  }`}
+                >
+                  {d === 'ALL' ? 'Tất cả' : d === 'AUTOMOTIVE' ? 'Ô tô' : d === 'REAL_ESTATE' ? 'BĐS' : 'Chung'}
+                </button>
+              ))}
+            </div>
+
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-              {glossary.map((g, i) => (
-                <div key={g.en + i} className="p-3 border-b border-slate-100 last:border-0 flex items-center justify-between group">
-                  <div>
-                    <div className="text-sm font-bold text-slate-800">{g.en}</div>
-                    <div className="text-xs text-brand-600 mt-0.5">{g.vi}</div>
+              {filteredGlossary.length === 0 && (
+                <div className="p-4 text-center text-xs text-slate-400">Chưa có thuật ngữ nào.</div>
+              )}
+              {filteredGlossary.map((g, i) => (
+                <div key={g.id || g.en + i} className="p-3 border-b border-slate-100 last:border-0 space-y-1.5 group">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-800">{g.en}</div>
+                      <div className="text-xs text-brand-600 mt-0.5">{g.vi}</div>
+                      {g.definition && <div className="text-[11px] text-slate-400 mt-0.5">{g.definition}</div>}
+                    </div>
+                    {admin ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => { setEditingId(g.id); setEditDef(g.definition || ''); }}
+                          className="text-slate-300 hover:text-brand-600 opacity-0 group-hover:opacity-100"
+                          title="Sửa mô tả"
+                        >
+                          <i className="fa-solid fa-pen text-xs"></i>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            api.glossary.remove(g)
+                              .then(() => {
+                                setGlossary(glossary.filter((item) => item.id !== g.id));
+                                toast('Đã xóa thuật ngữ.');
+                              })
+                              .catch((err) => toast(err?.message || 'Chưa xóa được trên máy chủ.'));
+                          }}
+                          className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100"
+                          title="Xóa"
+                        >
+                          <i className="fa-solid fa-trash-can text-xs"></i>
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded font-mono border border-slate-200">{g.domain || 'EN-VI'}</span>
+                    )}
                   </div>
-                  {admin ? (
-                    <button
-                      onClick={() => {
-                        setGlossary(glossary.filter((_, j) => j !== i));
-                        api.glossary.remove(g)
-                          .then(() => toast('Đã xóa thuật ngữ'))
-                          .catch(() => toast('Chưa xóa được trên máy chủ'));
-                      }}
-                      className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100"
-                      title="Xóa"
-                    >
-                      <i className="fa-solid fa-trash-can"></i>
-                    </button>
-                  ) : (
-                    <span className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded font-mono border border-slate-200">EN-VI</span>
+                  {admin && editingId === g.id && (
+                    <div className="flex gap-1 pt-1">
+                      <input
+                        value={editDef}
+                        onChange={(e) => setEditDef(e.target.value)}
+                        placeholder="Mô tả thuật ngữ..."
+                        className="flex-1 text-xs border border-slate-300 rounded px-2 py-1"
+                      />
+                      <button type="button" onClick={() => saveGlossaryEdit(g)} className="px-2 py-1 bg-brand-600 text-white text-xs rounded">
+                        Lưu
+                      </button>
+                      <button type="button" onClick={() => setEditingId(null)} className="px-2 py-1 text-slate-500 text-xs rounded hover:bg-slate-100">
+                        Hủy
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
