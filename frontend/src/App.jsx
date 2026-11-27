@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppCtx } from './contexts/AppContext';
 import { GLOSSARY0 } from './data/mockData';
-import { api, connectSocket, CONFIG } from './services/api';
+import { api, connectSocket, joinSocketConversation, sendSocketMessage, CONFIG } from './services/api';
 import { Toast } from './components/ui/Common';
 import LoginScreen from './components/auth/LoginScreen';
 import LeftSidebar from './components/layout/LeftSidebar';
@@ -161,33 +161,133 @@ export default function App() {
     toast(`Đã tạo phòng "${mapped.name}"`);
   };
 
-  // WebSocket realtime (will be wired completely in Part 3)
+  const activeRoomRef = useRef(roomId);
+  useEffect(() => {
+    activeRoomRef.current = roomId;
+    if (user && roomId) {
+      joinSocketConversation(roomId);
+    }
+  }, [user, roomId]);
+
+  // WebSocket realtime (/ws/chat)
   useEffect(() => {
     if (!user) return;
-    return connectSocket({});
-  }, [user]);
-
-  const runTranslate = (m, forceFail) => {
-    patch(m.id, { failed: false, aiOff: false });
-    api.translate(m, m.lang || 'EN', { forceFail })
-      .then(r => patch(m.id, r))
-      .catch(() => patch(m.id, { failed: true }));
-  };
+    return connectSocket({
+      onConnect: () => {
+        if (activeRoomRef.current) {
+          joinSocketConversation(activeRoomRef.current);
+        }
+      },
+      onMessageCreated: (payload) => {
+        const isMe = payload.sender?.id === user.id;
+        const incoming = {
+          id: payload.message_id,
+          roomId: payload.conversation_id,
+          sender: isMe
+            ? { id: 'me', name: user.name || 'Tôi' }
+            : { id: payload.sender?.id || 'other', name: payload.sender?.display_name || 'Thành viên' },
+          originalText: payload.content,
+          originalLang: (payload.source_lang || 'VI').toUpperCase(),
+          translations: null,
+          translationId: null,
+          failed: false,
+          aiOff: false,
+          lang: (user.lang || 'VI').toUpperCase(),
+          thread: payload.thread_id || null,
+          time: formatTime(payload.created_at),
+          createdAt: payload.created_at,
+        };
+        setMessages((prev) => {
+          // Deduplicate by message_id
+          if (prev.some((m) => m.id === incoming.id)) return prev;
+          // Replace optimistic temp message matching client_temp_id
+          if (payload.client_temp_id && prev.some((m) => m.id === payload.client_temp_id)) {
+            return prev.map((m) => (m.id === payload.client_temp_id ? { ...m, ...incoming } : m));
+          }
+          return [...prev, incoming];
+        });
+      },
+      onMessageTranslated: (payload) => {
+        const langKey = (payload.target_lang || 'EN').toUpperCase();
+        patch(payload.message_id, (m) => ({
+          translationId: payload.translation_id || m.translationId,
+          engine: payload.engine || m.engine,
+          source: payload.source || m.source,
+          latency: payload.latency_ms ? `${payload.latency_ms}ms` : m.latency,
+          edited: Boolean(payload.is_edited),
+          failed: payload.status === 'FAILED',
+          translations: payload.translated_text
+            ? { ...(m.translations || {}), [langKey]: payload.translated_text }
+            : m.translations,
+        }));
+      },
+      onTranslationUpdated: (payload) => {
+        const langKey = (payload.target_lang || 'EN').toUpperCase();
+        patch(payload.message_id, (m) => ({
+          translationId: payload.translation_id || m.translationId,
+          engine: payload.engine || m.engine,
+          source: payload.source || m.source,
+          edited: payload.is_edited ?? true,
+          failed: payload.status === 'FAILED',
+          translations: payload.translated_text
+            ? { ...(m.translations || {}), [langKey]: payload.translated_text }
+            : m.translations,
+        }));
+      },
+      onClarificationChip: (payload) => {
+        patch(payload.message_id, {
+          clarify: {
+            id: payload.clarification_id,
+            question: payload.reason,
+            options: Array.isArray(payload.options) ? payload.options : [],
+          },
+        });
+      },
+      onGatewayError: (err) => {
+        toast(err?.message || 'Lỗi kết nối WebSocket.');
+        if (err?.code === 'LOCKED' || err?.code === 'UNAUTHORIZED') {
+          logout();
+        }
+      },
+    });
+  }, [user, toast]);
 
   const send = (room, raw, replyTo, thread) => {
-    const forceFail = raw.includes('/fail');
-    const text = raw.replace('/fail', '').trim() || raw;
-    const m = {
-      roomId: room.id, id: 'm' + Date.now(), sender: { id: 'me', name: user?.name || 'Tôi' }, originalText: text,
-      originalLang: settings.lang || 'VI', translations: null, failed: false, aiOff: !aiOn,
-      lang: room.lang, thread, time: now(),
-      replyTo: replyTo ? { senderName: replyTo.sender.name, text: replyTo.originalText } : null,
+    const text = raw.trim();
+    if (!text) return;
+    const tempId = 'tmp-' + Date.now();
+    const optimistic = {
+      roomId: room.id,
+      id: tempId,
+      sender: { id: 'me', name: user?.name || 'Tôi' },
+      originalText: text,
+      originalLang: settings.lang || 'VI',
+      translations: null,
+      failed: false,
+      aiOff: !aiOn,
+      lang: room.lang,
+      thread,
+      time: now(),
+      replyTo: replyTo ? { id: replyTo.id, senderName: replyTo.sender.name, text: replyTo.originalText } : null,
     };
-    setMessages(p => [...p, m]);
-    if (aiOn) runTranslate(m, forceFail);
+    setMessages((p) => [...p, optimistic]);
+
+    const sent = sendSocketMessage({
+      conversation_id: room.id,
+      client_temp_id: tempId,
+      content: text,
+      reply_to_id: replyTo?.id && !String(replyTo.id).startsWith('tmp-') ? replyTo.id : null,
+    });
+    if (!sent) {
+      toast('Chưa kết nối được WebSocket tới máy chủ. Vui lòng thử lại.');
+    }
   };
 
-  const retry = id => runTranslate(messages.find(x => x.id === id));
+  const retry = (id) => {
+    const msg = messages.find((x) => x.id === id);
+    if (!msg) return;
+    toast('Sẽ nối nút Thử dịch lại ở Phần 4.');
+  };
   const edit = (id, lang, t) => {
     patch(id, m => ({ edited: true, translations: { ...(m.translations || {}), [lang]: t } }));
     const msg = messages.find(x => x.id === id);
