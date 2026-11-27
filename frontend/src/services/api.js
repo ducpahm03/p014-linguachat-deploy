@@ -266,32 +266,37 @@ export const connectSocket = (handlers = {}) => {
     if (handlers.onConnect) handlers.onConnect();
   });
 
+  socket.on('disconnect', (reason) => {
+    console.warn('[WebSocket] Disconnected:', reason);
+    if (handlers.onDisconnect) handlers.onDisconnect(reason);
+  });
+
   socket.on('connect_error', (err) => {
     console.warn('[WebSocket] Connection error:', err.message);
     if (handlers.onError) handlers.onError(err);
   });
 
-  // Lắng nghe tin nhắn mới từ người khác: new_message
-  socket.on('new_message', (payload) => {
-    if (handlers.onNewMessage) handlers.onNewMessage(payload);
+  // Lắng nghe tin nhắn mới (khớp ChatGateway: message_created)
+  socket.on('message_created', (payload) => {
+    if (handlers.onMessageCreated) handlers.onMessageCreated(payload);
   });
 
-  // Lắng nghe bản dịch real-time từ backend: new_translation
-  socket.on('new_translation', (payload) => {
-    if (handlers.onNewTranslation) handlers.onNewTranslation(payload);
+  // Lắng nghe bản dịch real-time từ backend (khớp ChatGateway: message_translated)
+  socket.on('message_translated', (payload) => {
+    if (handlers.onMessageTranslated) handlers.onMessageTranslated(payload);
   });
 
-  // Lắng nghe cập nhật bản dịch khi có người sửa HITL: translation_updated
+  // Lắng nghe cập nhật bản dịch khi có người sửa HITL / retry / clarify (translation_updated)
   socket.on('translation_updated', (payload) => {
     if (handlers.onTranslationUpdated) handlers.onTranslationUpdated(payload);
   });
 
-  // Lắng nghe câu hỏi làm rõ từ AI: clarification_requested
-  socket.on('clarification_requested', (payload) => {
-    if (handlers.onClarificationRequested) handlers.onClarificationRequested(payload);
+  // Lắng nghe câu hỏi làm rõ từ AI (khớp ChatGateway: clarification_chip)
+  socket.on('clarification_chip', (payload) => {
+    if (handlers.onClarificationChip) handlers.onClarificationChip(payload);
   });
 
-  // Lỗi từ gateway
+  // Lỗi từ gateway (LOCKED, UNAUTHORIZED, BUDGET_EXHAUSTED, VALIDATION_ERROR, FORBIDDEN)
   socket.on('error_event', (errPayload) => {
     console.warn('[WebSocket] Gateway error:', errPayload);
     if (handlers.onGatewayError) handlers.onGatewayError(errPayload);
@@ -304,13 +309,14 @@ export const connectSocket = (handlers = {}) => {
 };
 
 // Gửi tin nhắn qua WebSocket: send_message
-export const sendSocketMessage = ({ conversation_id, content, reply_to_id = null }) => {
+export const sendSocketMessage = ({ conversation_id, client_temp_id, content, reply_to_id = null }) => {
   if (!socketInstance || !socketInstance.connected) {
     console.warn('[WebSocket] Socket is not connected, cannot send message');
     return false;
   }
   socketInstance.emit('send_message', {
     conversation_id,
+    client_temp_id,
     content,
     msg_type: 'TEXT',
     reply_to_id,
@@ -319,8 +325,8 @@ export const sendSocketMessage = ({ conversation_id, content, reply_to_id = null
 };
 
 // Tham gia phòng: join_conversation
-export const joinSocketConversation = (conversation_id) => {
-  if (socketInstance && socketInstance.connected) {
-    socketInstance.emit('join_conversation', { conversation_id });
+export const joinSocketConversation = (conversation_id, last_message_at) => {
+  if (socketInstance && socketInstance.connected && conversation_id) {
+    socketInstance.emit('join_conversation', { conversation_id, last_message_at });
   }
 };
