@@ -283,10 +283,29 @@ export default function App() {
     }
   };
 
-  const retry = (id) => {
+  const retry = async (id) => {
     const msg = messages.find((x) => x.id === id);
-    if (!msg) return;
-    toast('Sẽ nối nút Thử dịch lại ở Phần 4.');
+    if (!msg?.translationId) {
+      toast('Không tìm thấy mã bản dịch (translationId) để thử dịch lại.');
+      return;
+    }
+    patch(id, { failed: false });
+    try {
+      const res = await api.retryTranslation(msg.translationId);
+      const langKey = (res.target_lang || msg.lang || 'EN').toUpperCase();
+      patch(id, (m) => ({
+        failed: res.status === 'FAILED',
+        engine: res.engine || m.engine,
+        latency: res.latency_ms ? `${res.latency_ms}ms` : m.latency,
+        translations: res.translated_text
+          ? { ...(m.translations || {}), [langKey]: res.translated_text }
+          : m.translations,
+      }));
+      toast('Đã thử dịch lại thành công.');
+    } catch (err) {
+      patch(id, { failed: true });
+      toast(err?.message || 'Thử dịch lại thất bại.');
+    }
   };
   const edit = (id, lang, t) => {
     patch(id, m => ({ edited: true, translations: { ...(m.translations || {}), [lang]: t } }));

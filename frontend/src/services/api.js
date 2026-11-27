@@ -176,11 +176,17 @@ export const api = {
     });
   },
 
-  // POST /api/v1/clarifications/:id/resolve
-  clarify: async (clarificationId, selectedOption) => {
+  // POST /translations/:id/retry (Thử dịch lại khi FAILED)
+  retryTranslation: async (translationId) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({ translated_text: '[Retried]', status: 'OK' }), 500);
+    return http(`/translations/${translationId}/retry`, 'POST');
+  },
+
+  // POST /clarifications/:id/resolve
+  clarify: async (clarificationId, resolvedText) => {
     if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
     return http(`/clarifications/${clarificationId}/resolve`, 'POST', {
-      selected_option: selectedOption,
+      resolved_text: resolvedText,
     });
   },
 
@@ -236,8 +242,13 @@ export const api = {
   saveProfile: d =>
     CONFIG.USE_MOCK ? mock(() => ({}), 200) : http('/users/me/profile', 'PUT', d),
 
-  saveSettings: d =>
-    CONFIG.USE_MOCK ? mock(() => ({}), 200) : http('/users/me/preferences', 'PATCH', d),
+  saveSettings: d => {
+    if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
+    const payload = {};
+    if (d.lang) payload.preferred_lang = String(d.lang).toLowerCase();
+    if (d.display_mode) payload.display_mode = d.display_mode;
+    return http('/users/me/preferences', 'PATCH', payload);
+  },
 };
 
 /* =========== Socket.IO Client Khớp Chuẩn Backend WebSocket Gateway (/ws/chat) =========== */
