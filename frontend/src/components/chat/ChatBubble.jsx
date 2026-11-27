@@ -28,7 +28,7 @@ function GifBubble({ msg, isMe }) {
   );
 }
 
-export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClarify }) {
+export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClarify, onRate, onFeedback }) {
   const isMe = msg.sender.id === 'me';
   const ctx = useContext(AppCtx);
   const [swapped, setSwapped] = useState(false);
@@ -36,6 +36,10 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
   const [pinned, setPinned] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [fbType, setFbType] = useState('TERM_ERROR');
+  const [fbComment, setFbComment] = useState('');
+  const [fbSuggested, setFbSuggested] = useState('');
 
   const tr = msg.translations;
   const tLang = tr ? (isMe ? Object.keys(tr)[0] : 'VI') : (msg.lang || 'EN');
@@ -178,7 +182,7 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
                 {msg.clarify && (
                   <div className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
                     <p className="text-xs text-amber-800 font-medium mb-2">
-                      <i className="fa-solid fa-circle-question mr-1.5"></i>{msg.clarify.q}
+                      <i className="fa-solid fa-circle-question mr-1.5"></i>{msg.clarify.q || msg.clarify.question}
                     </p>
                     <div className="flex gap-2 flex-wrap">
                       {msg.clarify.options.map(o => (
@@ -189,11 +193,62 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
                     </div>
                   </div>
                 )}
+
+                {/* Inline Feedback Form (POST /feedbacks) */}
+                {showFeedback && (
+                  <div className="mt-3 bg-white border border-brand-200 rounded-lg p-2.5 space-y-2 text-xs">
+                    <div className="font-semibold text-brand-700">Gửi phản hồi bản dịch cho Admin duyệt</div>
+                    <select
+                      value={fbType}
+                      onChange={(e) => setFbType(e.target.value)}
+                      className="w-full border border-slate-300 rounded px-2 py-1 text-xs"
+                    >
+                      <option value="TERM_ERROR">Lỗi thuật ngữ (TERM_ERROR)</option>
+                      <option value="WRONG_TRANSLATION">Dịch sai nghĩa (WRONG_TRANSLATION)</option>
+                      <option value="SUGGESTION">Đề xuất cải thiện (SUGGESTION)</option>
+                    </select>
+                    <textarea
+                      rows={2}
+                      value={fbComment}
+                      onChange={(e) => setFbComment(e.target.value)}
+                      placeholder="Mô tả lỗi hoặc góp ý (1..1000 ký tự)..."
+                      className="w-full border border-slate-300 rounded px-2 py-1 text-xs"
+                    />
+                    <input
+                      value={fbSuggested}
+                      onChange={(e) => setFbSuggested(e.target.value)}
+                      placeholder="Từ/câu đề xuất thay thế (tùy chọn)"
+                      className="w-full border border-slate-300 rounded px-2 py-1 text-xs"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setShowFeedback(false)} className="px-2 py-1 text-slate-500 hover:bg-slate-100 rounded">
+                        Hủy
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!fbComment.trim()}
+                        onClick={() => {
+                          onFeedback?.(msg.id, {
+                            feedback_type: fbType,
+                            comment: fbComment.trim(),
+                            suggested_text: fbSuggested.trim() || undefined,
+                          });
+                          setFbComment('');
+                          setFbSuggested('');
+                          setShowFeedback(false);
+                        }}
+                        className="px-3 py-1 bg-brand-600 disabled:opacity-50 text-white rounded font-semibold"
+                      >
+                        Gửi phản hồi
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
             {/* Footer actions */}
-            <div className="px-3 py-1.5 bg-slate-100/80 border-t border-slate-200/70 flex items-center justify-between text-xs">
+            <div className="px-3 py-1.5 bg-slate-100/80 border-t border-slate-200/70 flex items-center justify-between gap-2 flex-wrap text-xs">
               <button
                 onClick={() => setSwapped(!swapped)}
                 disabled={mode !== 'both'}
@@ -202,13 +257,43 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
               >
                 <i className="fa-solid fa-arrows-up-down"></i> Toggle Gốc ↔ Dịch
               </button>
-              <button
-                onClick={startEdit}
-                disabled={!tText}
-                className="flex items-center gap-1 text-[11px] font-semibold text-brand-600 hover:text-brand-800 px-2 py-1 rounded hover:bg-white disabled:opacity-40"
-              >
-                <i className="fa-solid fa-pen"></i> Hiệu đính
-              </button>
+
+              {tText && onRate && (
+                <div className="flex items-center gap-0.5" title="Đánh giá bản dịch (1–5 sao)">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => onRate(msg.id, s)}
+                      className={`text-xs px-0.5 transition ${
+                        (msg.userRating || 0) >= s ? 'text-amber-400' : 'text-slate-300 hover:text-amber-400'
+                      }`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center gap-1">
+                {tText && onFeedback && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFeedback(!showFeedback)}
+                    className="flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-900 px-2 py-1 rounded hover:bg-white"
+                    title="Gửi góp ý thuật ngữ cho Admin"
+                  >
+                    <i className="fa-regular fa-flag"></i> Góp ý
+                  </button>
+                )}
+                <button
+                  onClick={startEdit}
+                  disabled={!tText}
+                  className="flex items-center gap-1 text-[11px] font-semibold text-brand-600 hover:text-brand-800 px-2 py-1 rounded hover:bg-white disabled:opacity-40"
+                >
+                  <i className="fa-solid fa-pen"></i> Hiệu đính
+                </button>
+              </div>
             </div>
           </div>
         </div>

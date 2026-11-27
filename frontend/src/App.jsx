@@ -319,6 +319,27 @@ export default function App() {
     api.clarify(msg?.clarify?.id || id, opt).catch(() => toast('Chưa gửi được lựa chọn'));
     toast(`AI đã cập nhật bản dịch theo: ${opt}`);
   };
+  const rate = async (id, score) => {
+    const msg = messages.find((x) => x.id === id);
+    if (!msg?.translationId) return toast('Chưa có mã bản dịch để đánh giá.');
+    patch(id, { userRating: score });
+    try {
+      await api.rateTranslation(msg.translationId, score);
+      toast(`Đã đánh giá bản dịch ${score}/5 sao.`);
+    } catch (err) {
+      toast(err?.message || 'Không lưu được đánh giá.');
+    }
+  };
+  const submitFeedback = async (id, payload) => {
+    const msg = messages.find((x) => x.id === id);
+    if (!msg?.translationId) return toast('Chưa có mã bản dịch để gửi phản hồi.');
+    try {
+      await api.createFeedback({ translation_id: msg.translationId, ...payload });
+      toast('Đã gửi phản hồi (PENDING) tới Admin duyệt.');
+    } catch (err) {
+      toast(err?.message || 'Không gửi được phản hồi.');
+    }
+  };
   const toggleAI = () => {
     setAiOn(!aiOn);
     toast(aiOn ? 'Đã tắt AI: tin gửi đi sẽ không được dịch' : 'Đã bật AI dịch');
@@ -364,6 +385,8 @@ export default function App() {
             onEdit={edit}
             onRetry={retry}
             onClarify={clarify}
+            onRate={rate}
+            onFeedback={submitFeedback}
             mode={mode}
             setMode={setMode}
             aiOn={aiOn}
