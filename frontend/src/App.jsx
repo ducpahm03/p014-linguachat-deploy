@@ -11,6 +11,7 @@ import RecapView from './components/chat/RecapView';
 import SettingsModal from './components/modals/SettingsModal';
 import ProfileModal from './components/modals/ProfileModal';
 import { CreateRoomModal, ManageMembersModal } from './components/modals/CreateRoomModal';
+import AdminPortal from './components/admin/AdminPortal';
 
 function formatTime(iso) {
   const d = iso ? new Date(iso) : new Date();
@@ -401,7 +402,9 @@ export default function App() {
           messages={messages} onSelectRoom={id => { setRoomId(id); setView('chat'); }}
         />
 
-        {view === 'recap' && CONFIG.FEATURES.recap ? (
+        {view === 'admin' && role === 'admin' ? (
+          <AdminPortal toast={toast} onGlossaryChanged={loadGlossary} />
+        ) : view === 'recap' && CONFIG.FEATURES.recap ? (
           <RecapView onOpenRoom={id => { setRoomId(id); setView('chat'); }} />
         ) : room ? (
           <ChatArea
