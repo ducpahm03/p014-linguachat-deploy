@@ -29,6 +29,7 @@ export default function App() {
     } catch {}
   };
   const logout = () => {
+    api.logout().catch(() => {});
     setUser(null); setView('chat'); setRoomId('room-1');
     try { localStorage.removeItem('lc_user'); localStorage.removeItem('lc_token'); } catch {}
   };

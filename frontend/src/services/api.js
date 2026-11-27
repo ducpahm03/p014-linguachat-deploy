@@ -3,9 +3,9 @@ import { ACCOUNTS, GIF_MOCK } from '../data/mockData';
 
 /* =========== CONFIG =========== */
 export const CONFIG = {
-  // Khi backend chạy, chuyển thành false (hoặc đặt VITE_USE_MOCK="false" trong .env)
+  // Khi backend chạy, chuyển thành false (hoặc đặt VITE_USE_MOCK="true" trong .env nếu muốn chạy mock)
   USE_MOCK: import.meta.env.VITE_USE_MOCK === 'true' ? true : false,
-  API_URL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1',
+  API_URL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000',
   WS_URL: import.meta.env.VITE_WS_URL || 'http://localhost:3000',
   FEATURES: { recap: true },
 };
@@ -44,7 +44,7 @@ const http = async (path, method = 'GET', body) => {
 
 /* =========== API Services Khớp Chuẩn Backend NestJS =========== */
 export const api = {
-  // POST /api/v1/auth/login
+  // POST /auth/login
   login: async (email, password) => {
     if (CONFIG.USE_MOCK) {
       return mock(() => {
@@ -61,9 +61,55 @@ export const api = {
         name: data.user.display_name || data.user.email,
         email: data.user.email,
         role: (data.user.role || 'USER').toLowerCase(),
-        lang: (data.user.preferred_lang || 'VI').toUpperCase(),
+        lang: (data.user.preferred_lang || 'vi').toUpperCase(),
+        display_mode: data.user.display_mode,
       },
     };
+  },
+
+  // POST /auth/register
+  register: async ({ email, password, display_name, preferred_lang = 'vi' }) => {
+    if (CONFIG.USE_MOCK) {
+      return mock(() => ({
+        token: 'mock-token',
+        user: { id: 'u-new', name: display_name, email, role: 'user', lang: preferred_lang.toUpperCase() },
+      }), 600);
+    }
+    const data = await http('/auth/register', 'POST', {
+      email,
+      password,
+      display_name,
+      preferred_lang: preferred_lang.toLowerCase(),
+    });
+    return {
+      token: data.access_token,
+      user: {
+        id: data.user.id,
+        name: data.user.display_name || data.user.email,
+        email: data.user.email,
+        role: (data.user.role || 'USER').toLowerCase(),
+        lang: (data.user.preferred_lang || 'vi').toUpperCase(),
+        display_mode: data.user.display_mode,
+      },
+    };
+  },
+
+  // POST /auth/logout
+  logout: async () => {
+    if (CONFIG.USE_MOCK) return mock(() => ({ message: 'ok' }), 200);
+    return http('/auth/logout', 'POST');
+  },
+
+  // POST /auth/forgot-password
+  forgotPassword: async (email) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({ message: 'Đã gửi OTP (mock).' }), 400);
+    return http('/auth/forgot-password', 'POST', { email });
+  },
+
+  // POST /auth/reset-password
+  resetPassword: async ({ email, otp, new_password }) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({ message: 'Đặt lại mật khẩu thành công (mock).' }), 400);
+    return http('/auth/reset-password', 'POST', { email, otp, new_password });
   },
 
   // Dịch tin nhắn (Mock fallback khi gửi tin)
