@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 from typing import Any
 
@@ -36,6 +37,19 @@ def build_hitl_redis_key(
     """Key format per specs/002-webapp-mvp/contracts/ai-bridge.md §3."""
     digest = hashlib.sha256(original_text.strip().encode("utf-8")).hexdigest()
     return f"hitl:{conversation_id}:{source_lang.lower()}:{target_lang.lower()}:{digest}"
+
+
+def _format_pgvector(embedding: list[float]) -> str:
+    """Validate finite floats and serialize to pgvector literal for parameterized $N::vector binding."""
+    validated: list[str] = []
+    for val in embedding:
+        if isinstance(val, bool) or not isinstance(val, int | float):
+            raise TypeError(f"Embedding element must be numeric, got {type(val).__name__}")
+        fval = float(val)
+        if not math.isfinite(fval):
+            raise ValueError("Embedding contains non-finite float (NaN/Inf)")
+        validated.append(f"{fval:.6f}")
+    return "[" + ",".join(validated) + "]"
 
 
 class BridgeStore:
@@ -187,7 +201,7 @@ class BridgeStore:
 
                 # 2. pgvector semantic match if query embedding is provided
                 if query_embedding and len(results) < limit:
-                    vec_literal = "[" + ",".join(f"{v:.6f}" for v in query_embedding) + "]"
+                    vec_literal = _format_pgvector(query_embedding)
                     vec_rows = await conn.fetch(
                         """
                         SELECT
@@ -229,7 +243,7 @@ class BridgeStore:
         pool = await self._get_pg_pool()
         if pool is None:
             return False
-        vec_literal = "[" + ",".join(f"{v:.6f}" for v in embedding) + "]"
+        vec_literal = _format_pgvector(embedding)
         try:
             async with pool.acquire() as conn:
                 status = await conn.execute(
