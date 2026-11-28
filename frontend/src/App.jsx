@@ -11,6 +11,7 @@ import RecapView from './components/chat/RecapView';
 import SettingsModal from './components/modals/SettingsModal';
 import ProfileModal from './components/modals/ProfileModal';
 import { CreateRoomModal, ManageMembersModal } from './components/modals/CreateRoomModal';
+import OnboardingLanguageModal from './components/modals/OnboardingLanguageModal';
 import AdminPortal from './components/admin/AdminPortal';
 
 function formatTime(iso) {
@@ -18,14 +19,40 @@ function formatTime(iso) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-function mapConversationToRoom(conv) {
+function displayModeToUi(dm) {
+  const upper = String(dm || '').toUpperCase();
+  if (upper === 'ORIGINAL') return 'orig';
+  if (upper === 'TRANSLATED') return 'trans';
+  return 'both';
+}
+
+function uiModeToDisplayMode(m) {
+  if (m === 'orig') return 'ORIGINAL';
+  if (m === 'trans') return 'TRANSLATED';
+  return 'BOTH';
+}
+
+function engineToSource(engine) {
+  const e = String(engine || '').toUpperCase();
+  if (e === 'MT_FALLBACK') return 'fallback';
+  if (e === 'CACHE') return 'cache';
+  if (e === 'USER_EDIT') return 'user_edit';
+  return 'llm';
+}
+
+function mapConversationToRoom(conv, currentUser) {
   const isGroup = (conv.type || 'GROUP').toUpperCase() === 'GROUP';
+  let title = conv.title;
+  if (!title && !isGroup && Array.isArray(conv.members)) {
+    const partner = conv.members.find((m) => m.user_id !== currentUser?.id)?.user;
+    if (partner?.display_name) title = partner.display_name;
+  }
   return {
     id: conv.id,
     type: isGroup ? 'group' : 'direct',
-    name: conv.title || (isGroup ? 'Nhóm chat' : 'Trò chuyện 1-1'),
+    name: title || (isGroup ? 'Nhóm chat' : 'Trò chuyện 1-1'),
     flags: '🇻🇳🌐',
-    lang: 'EN',
+    lang: (currentUser?.lang || 'EN').toUpperCase(),
     domain: 'GENERAL',
     members: conv.members?.length || 2,
     unread: 0,
@@ -49,18 +76,20 @@ function mapMessageFromApi(msg, currentUser) {
     id: msg.id,
     roomId: msg.conversation_id,
     sender: isMe
-      ? { id: 'me', name: currentUser?.name || 'Tôi' }
+      ? { id: 'me', name: currentUser?.name || msg.sender?.display_name || 'Tôi' }
       : { id: msg.sender_id, name: msg.sender?.display_name || 'Thành viên' },
     originalText: msg.content,
-    originalLang: (msg.source_lang || 'VI').toUpperCase(),
+    originalLang: (msg.source_lang || 'und').toUpperCase(),
     translations: Object.keys(translationsMap).length > 0 ? translationsMap : null,
     translationId: firstTrans?.id || null,
     engine: firstTrans?.engine || null,
+    source: firstTrans ? engineToSource(firstTrans.engine) : null,
+    cacheHit: Boolean(firstTrans?.from_cache || firstTrans?.engine === 'CACHE'),
     latency: firstTrans?.latency_ms ? `${firstTrans.latency_ms}ms` : null,
     edited: Boolean(firstTrans?.is_edited),
     failed: firstTrans?.status === 'FAILED',
     aiOff: false,
-    lang: (firstTrans?.target_lang || 'EN').toUpperCase(),
+    lang: (firstTrans?.target_lang || currentUser?.lang || 'EN').toUpperCase(),
     thread: msg.thread_id || null,
     time: formatTime(msg.created_at),
     createdAt: msg.created_at,
@@ -82,38 +111,61 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [glossary, setGlossary] = useState(GLOSSARY0);
   const [user, setUser] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('lc_user')); } catch { return null; }
+    try {
+      return JSON.parse(localStorage.getItem('lc_user'));
+    } catch {
+      return null;
+    }
   });
   const role = user?.role;
 
+  const [mode, setMode] = useState(() => displayModeToUi(user?.display_mode));
+  const [aiOn, setAiOn] = useState(true);
+  const [modal, setModal] = useState(null);
+  const [settings, setSettings] = useState(() => {
+    const d = { lang: user?.lang || 'VI', notify: true, sound: true, privacy: true };
+    try {
+      const saved = JSON.parse(localStorage.getItem('lc_settings')) || {};
+      return { ...d, ...saved, ...(user?.lang ? { lang: user.lang } : {}) };
+    } catch {
+      return d;
+    }
+  });
+  const [toastText, setToastText] = useState('');
+  const toast = useCallback((t) => {
+    setToastText(t);
+    setTimeout(() => setToastText(''), 2500);
+  }, []);
+
   const login = (u, remember, token) => {
     setUser(u);
+    if (u?.display_mode) {
+      setMode(displayModeToUi(u.display_mode));
+    }
+    if (u?.lang) {
+      setSettings((s) => ({ ...s, lang: u.lang.toUpperCase() }));
+    }
     try {
       localStorage.setItem('lc_token', token || '');
       remember ? localStorage.setItem('lc_user', JSON.stringify(u)) : localStorage.removeItem('lc_user');
     } catch {}
   };
-  const logout = () => {
+
+  const logout = useCallback(() => {
     api.logout().catch(() => {});
     setUser(null);
     setRooms([]);
     setMessages([]);
     setRoomId(null);
     setView('chat');
-    try { localStorage.removeItem('lc_user'); localStorage.removeItem('lc_token'); } catch {}
-  };
+    try {
+      localStorage.removeItem('lc_user');
+      localStorage.removeItem('lc_token');
+    } catch {}
+  }, []);
 
-  const [mode, setMode] = useState('both');
-  const [aiOn, setAiOn] = useState(true);
-  const [modal, setModal] = useState(null);
-  const [settings, setSettings] = useState(() => {
-    const d = { lang: 'VI', notify: true, sound: true, privacy: true };
-    try { return { ...d, ...(JSON.parse(localStorage.getItem('lc_settings')) || {}) }; } catch { return d; }
-  });
-  const [toastText, setToastText] = useState('');
-  const toast = useCallback((t) => { setToastText(t); setTimeout(() => setToastText(''), 2500); }, []);
-
-  const patch = (id, fn) => setMessages(p => p.map(m => m.id === id ? { ...m, ...(typeof fn === 'function' ? fn(m) : fn) } : m));
+  const patch = (id, fn) =>
+    setMessages((p) => p.map((m) => (m.id === id ? { ...m, ...(typeof fn === 'function' ? fn(m) : fn) } : m)));
   const now = () => formatTime();
 
   // Load real conversations from GET /conversations
@@ -121,7 +173,7 @@ export default function App() {
     if (!user) return;
     try {
       const list = await api.getConversations();
-      const mapped = Array.isArray(list) ? list.map(mapConversationToRoom) : [];
+      const mapped = Array.isArray(list) ? list.map((c) => mapConversationToRoom(c, user)) : [];
       setRooms(mapped);
       setRoomId((prev) => (prev && mapped.some((r) => r.id === prev) ? prev : mapped[0]?.id || null));
     } catch (err) {
@@ -176,12 +228,14 @@ export default function App() {
       .catch((err) => {
         if (!cancelled) toast(err?.message || 'Không tải được lịch sử tin nhắn.');
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [user, roomId, toast]);
 
   const handleCreateRoom = async (payload) => {
     const created = await api.createConversation(payload);
-    const mapped = mapConversationToRoom(created);
+    const mapped = mapConversationToRoom(created, user);
     setRooms((prev) => [mapped, ...prev]);
     setRoomId(mapped.id);
     setView('chat');
@@ -189,6 +243,9 @@ export default function App() {
   };
 
   const activeRoomRef = useRef(roomId);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+
   useEffect(() => {
     activeRoomRef.current = roomId;
     if (user && roomId) {
@@ -199,10 +256,34 @@ export default function App() {
   // WebSocket realtime (/ws/chat)
   useEffect(() => {
     if (!user) return;
+    let hasConnectedOnce = false;
     return connectSocket({
       onConnect: () => {
-        if (activeRoomRef.current) {
-          joinSocketConversation(activeRoomRef.current);
+        const activeId = activeRoomRef.current;
+        if (activeId) {
+          const roomMsgs = messagesRef.current.filter((m) => m.roomId === activeId && m.createdAt);
+          const lastCreatedAt = roomMsgs.length > 0 ? roomMsgs[roomMsgs.length - 1].createdAt : undefined;
+          joinSocketConversation(activeId, lastCreatedAt);
+          if (hasConnectedOnce && lastCreatedAt) {
+            api
+              .getMessages(activeId, lastCreatedAt)
+              .then((missed) => {
+                if (!Array.isArray(missed) || missed.length === 0) return;
+                const mapped = missed.map((m) => mapMessageFromApi(m, user));
+                setMessages((prev) => {
+                  const existingIds = new Set(prev.map((x) => x.id));
+                  const fresh = mapped.filter((x) => !existingIds.has(x.id));
+                  return fresh.length > 0 ? [...prev, ...fresh] : prev;
+                });
+              })
+              .catch(() => {});
+          }
+        }
+        hasConnectedOnce = true;
+      },
+      onDisconnect: (reason) => {
+        if (reason !== 'io client disconnect') {
+          toast('Mất kết nối máy chủ, đang tự động kết nối lại...');
         }
       },
       onMessageCreated: (payload) => {
@@ -214,7 +295,7 @@ export default function App() {
             ? { id: 'me', name: user.name || 'Tôi' }
             : { id: payload.sender?.id || 'other', name: payload.sender?.display_name || 'Thành viên' },
           originalText: payload.content,
-          originalLang: (payload.source_lang || 'VI').toUpperCase(),
+          originalLang: (payload.source_lang || 'und').toUpperCase(),
           translations: null,
           translationId: null,
           failed: false,
@@ -225,9 +306,7 @@ export default function App() {
           createdAt: payload.created_at,
         };
         setMessages((prev) => {
-          // Deduplicate by message_id
           if (prev.some((m) => m.id === incoming.id)) return prev;
-          // Replace optimistic temp message matching client_temp_id
           if (payload.client_temp_id && prev.some((m) => m.id === payload.client_temp_id)) {
             return prev.map((m) => (m.id === payload.client_temp_id ? { ...m, ...incoming } : m));
           }
@@ -240,6 +319,7 @@ export default function App() {
           translationId: payload.translation_id || m.translationId,
           engine: payload.engine || m.engine,
           source: payload.source || m.source,
+          cacheHit: Boolean(payload.from_cache || payload.engine === 'CACHE'),
           latency: payload.latency_ms ? `${payload.latency_ms}ms` : m.latency,
           edited: Boolean(payload.is_edited),
           failed: payload.status === 'FAILED',
@@ -272,23 +352,36 @@ export default function App() {
       },
       onGatewayError: (err) => {
         toast(err?.message || 'Lỗi kết nối WebSocket.');
+        if (err?.code === 'BUDGET_EXHAUSTED') {
+          setMessages((prev) => {
+            const idx = [...prev].reverse().findIndex((m) => m.roomId === activeRoomRef.current && m.sender?.id === 'me');
+            if (idx === -1) return prev;
+            const realIdx = prev.length - 1 - idx;
+            return prev.map((m, i) => (i === realIdx ? { ...m, errorMessage: err.message } : m));
+          });
+        }
         if (err?.code === 'LOCKED' || err?.code === 'UNAUTHORIZED') {
           logout();
         }
       },
     });
-  }, [user, toast]);
+  }, [user, toast, logout]);
 
   const send = (room, raw, replyTo, thread) => {
     const text = raw.trim();
-    if (!text) return;
+    const charLen = [...text].length;
+    if (charLen < 1) return;
+    if (charLen > 5000) {
+      toast('Tin nhắn không được vượt quá 5000 ký tự.');
+      return;
+    }
     const tempId = 'tmp-' + Date.now();
     const optimistic = {
       roomId: room.id,
       id: tempId,
       sender: { id: 'me', name: user?.name || 'Tôi' },
       originalText: text,
-      originalLang: settings.lang || 'VI',
+      originalLang: settings.lang || user?.lang || 'VI',
       translations: null,
       failed: false,
       aiOff: !aiOn,
@@ -316,13 +409,14 @@ export default function App() {
       toast('Không tìm thấy mã bản dịch (translationId) để thử dịch lại.');
       return;
     }
-    patch(id, { failed: false });
+    patch(id, { failed: false, errorMessage: undefined });
     try {
       const res = await api.retryTranslation(msg.translationId);
       const langKey = (res.target_lang || msg.lang || 'EN').toUpperCase();
       patch(id, (m) => ({
         failed: res.status === 'FAILED',
         engine: res.engine || m.engine,
+        source: engineToSource(res.engine || m.engine),
         latency: res.latency_ms ? `${res.latency_ms}ms` : m.latency,
         translations: res.translated_text
           ? { ...(m.translations || {}), [langKey]: res.translated_text }
@@ -330,22 +424,30 @@ export default function App() {
       }));
       toast('Đã thử dịch lại thành công.');
     } catch (err) {
-      patch(id, { failed: true });
+      patch(id, { failed: true, errorMessage: err?.message });
       toast(err?.message || 'Thử dịch lại thất bại.');
     }
   };
+
   const edit = (id, lang, t) => {
-    patch(id, m => ({ edited: true, translations: { ...(m.translations || {}), [lang]: t } }));
-    const msg = messages.find(x => x.id === id);
+    patch(id, (m) => ({
+      edited: true,
+      engine: 'USER_EDIT',
+      source: 'user_edit',
+      translations: { ...(m.translations || {}), [lang]: t },
+    }));
+    const msg = messages.find((x) => x.id === id);
     api.saveEdit(msg?.translationId || id, lang, t).catch(() => toast('Chưa lưu được phản hồi lên máy chủ'));
-    toast('Đã lưu. Phản hồi gửi về hệ thống học thuật ngữ');
+    toast('Đã lưu bản dịch hiệu đính.');
   };
+
   const clarify = (id, opt) => {
-    const msg = messages.find(x => x.id === id);
+    const msg = messages.find((x) => x.id === id);
     patch(id, { clarify: null });
     api.clarify(msg?.clarify?.id || id, opt).catch(() => toast('Chưa gửi được lựa chọn'));
-    toast(`AI đã cập nhật bản dịch theo: ${opt}`);
+    toast(`Đã làm rõ nội dung: ${opt}`);
   };
+
   const rate = async (id, score) => {
     const msg = messages.find((x) => x.id === id);
     if (!msg?.translationId) return toast('Chưa có mã bản dịch để đánh giá.');
@@ -357,6 +459,7 @@ export default function App() {
       toast(err?.message || 'Không lưu được đánh giá.');
     }
   };
+
   const submitFeedback = async (id, payload) => {
     const msg = messages.find((x) => x.id === id);
     if (!msg?.translationId) return toast('Chưa có mã bản dịch để gửi phản hồi.');
@@ -367,49 +470,136 @@ export default function App() {
       toast(err?.message || 'Không gửi được phản hồi.');
     }
   };
+
   const toggleAI = () => {
     setAiOn(!aiOn);
     toast(aiOn ? 'Đã tắt AI: tin gửi đi sẽ không được dịch' : 'Đã bật AI dịch');
   };
+
   const sendGif = (room, gif) => {
-    const m = { roomId: room.id, id: 'm' + Date.now(), sender: { id: 'me', name: user?.name || 'Tôi' }, originalText: '', originalLang: 'VI', translations: null, gif, time: now(), thread: null };
-    setMessages(p => [...p, m]);
+    const m = {
+      roomId: room.id,
+      id: 'm' + Date.now(),
+      sender: { id: 'me', name: user?.name || 'Tôi' },
+      originalText: '',
+      originalLang: 'VI',
+      translations: null,
+      gif,
+      time: now(),
+      thread: null,
+    };
+    setMessages((p) => [...p, m]);
     api.sendGif(m).catch(() => toast('Chưa gửi được GIF'));
   };
-  const updateSettings = p => {
-    const n = { ...settings, ...p }; setSettings(n);
-    try { localStorage.setItem('lc_settings', JSON.stringify(n)); } catch {}
+
+  const changeMode = (nextMode) => {
+    setMode(nextMode);
+    const display_mode = uiModeToDisplayMode(nextMode);
+    if (user) {
+      const updatedUser = { ...user, display_mode };
+      setUser(updatedUser);
+      try {
+        if (localStorage.getItem('lc_user')) localStorage.setItem('lc_user', JSON.stringify(updatedUser));
+      } catch {}
+      api.saveSettings({ display_mode }).catch(() => {});
+    }
+  };
+
+  const updateSettings = (p) => {
+    const n = { ...settings, ...p };
+    setSettings(n);
+    try {
+      localStorage.setItem('lc_settings', JSON.stringify(n));
+    } catch {}
+    if (p.lang && user) {
+      const nextLang = String(p.lang).toUpperCase();
+      const updatedUser = { ...user, lang: nextLang };
+      setUser(updatedUser);
+      try {
+        if (localStorage.getItem('lc_user')) localStorage.setItem('lc_user', JSON.stringify(updatedUser));
+      } catch {}
+    }
     api.saveSettings(n).catch(() => toast('Chưa lưu được cài đặt lên máy chủ'));
   };
-  const updateProfile = d => {
-    const n = { ...user, ...d }; setUser(n);
-    try { if (localStorage.getItem('lc_user')) localStorage.setItem('lc_user', JSON.stringify(n)); } catch {}
+
+  const updateProfile = (d) => {
+    const n = { ...user, ...d };
+    setUser(n);
+    try {
+      if (localStorage.getItem('lc_user')) localStorage.setItem('lc_user', JSON.stringify(n));
+    } catch {}
     api.saveProfile(d).catch(() => toast('Chưa lưu được hồ sơ lên máy chủ'));
-    setModal(null); toast('Đã cập nhật hồ sơ');
+    setModal(null);
+    toast('Đã cập nhật hồ sơ');
   };
-  const openDm = id => { setRoomId(id); setView('chat'); setModal(null); };
+
+  const openDm = (id) => {
+    setRoomId(id);
+    setView('chat');
+    setModal(null);
+  };
 
   if (!user) return <LoginScreen onLogin={login} />;
 
-  const room = rooms.find(r => r.id === roomId) || null;
+  if (user.needs_onboarding) {
+    return (
+      <OnboardingLanguageModal
+        user={user}
+        onCompleted={(patchData) => {
+          const updated = { ...user, ...patchData };
+          setUser(updated);
+          if (patchData.lang) {
+            const nextSettings = { ...settings, lang: patchData.lang };
+            setSettings(nextSettings);
+            try {
+              localStorage.setItem('lc_settings', JSON.stringify(nextSettings));
+            } catch {}
+          }
+          if (patchData.display_mode) {
+            setMode(displayModeToUi(patchData.display_mode));
+          }
+          try {
+            if (localStorage.getItem('lc_user')) localStorage.setItem('lc_user', JSON.stringify(updated));
+          } catch {}
+        }}
+      />
+    );
+  }
+
+  const room = rooms.find((r) => r.id === roomId) || null;
 
   return (
-    <AppCtx.Provider value={{ me: user, openProfile: id => setModal({ type: 'profile', id }) }}>
-      <div data-theme={settings.theme || 'slate'} className="flex h-screen w-screen overflow-hidden transition-colors duration-300" style={{ backgroundColor: 'var(--bg-app)' }}>
+    <AppCtx.Provider value={{ me: user, openProfile: (id) => setModal({ type: 'profile', id }) }}>
+      <div
+        data-theme={settings.theme || 'slate'}
+        className="flex h-screen w-screen overflow-hidden transition-colors duration-300"
+        style={{ backgroundColor: 'var(--bg-app)' }}
+      >
         <LeftSidebar
-          rooms={rooms} activeRoomId={roomId} view={view} setView={setView}
-          role={role} user={user} onLogout={logout} settings={settings} onModal={setModal}
-          messages={messages} onSelectRoom={id => { setRoomId(id); setView('chat'); }}
+          rooms={rooms}
+          activeRoomId={roomId}
+          view={view}
+          setView={setView}
+          role={role}
+          user={user}
+          onLogout={logout}
+          settings={settings}
+          onModal={setModal}
+          messages={messages}
+          onSelectRoom={(id) => {
+            setRoomId(id);
+            setView('chat');
+          }}
         />
 
         {view === 'admin' && role === 'admin' ? (
           <AdminPortal toast={toast} onGlossaryChanged={loadGlossary} />
         ) : view === 'recap' && CONFIG.FEATURES.recap ? (
-          <RecapView onOpenRoom={id => { setRoomId(id); setView('chat'); }} />
+          <RecapView onOpenRoom={(id) => { setRoomId(id); setView('chat'); }} />
         ) : room ? (
           <ChatArea
             room={room}
-            messages={messages.filter(m => m.roomId === roomId)}
+            messages={messages.filter((m) => m.roomId === roomId)}
             send={send}
             onEdit={edit}
             onRetry={retry}
@@ -417,7 +607,7 @@ export default function App() {
             onRate={rate}
             onFeedback={submitFeedback}
             mode={mode}
-            setMode={setMode}
+            setMode={changeMode}
             aiOn={aiOn}
             toggleAI={toggleAI}
             sendGif={sendGif}
@@ -446,11 +636,26 @@ export default function App() {
         <Toast text={toastText} />
 
         {modal?.type === 'settings' && (
-          <SettingsModal settings={settings} update={updateSettings} mode={mode} setMode={setMode} aiOn={aiOn} toggleAI={toggleAI} onClose={() => setModal(null)} />
+          <SettingsModal
+            settings={settings}
+            update={updateSettings}
+            mode={mode}
+            setMode={changeMode}
+            aiOn={aiOn}
+            toggleAI={toggleAI}
+            onClose={() => setModal(null)}
+          />
         )}
         {modal?.type === 'profile' && (
-          <ProfileModal key={modal.id} id={modal.id} me={user} role={role} onSave={updateProfile} onClose={() => setModal(null)}
-            onDm={rooms.some(r => r.id === modal.id) ? openDm : null} />
+          <ProfileModal
+            key={modal.id}
+            id={modal.id}
+            me={user}
+            role={role}
+            onSave={updateProfile}
+            onClose={() => setModal(null)}
+            onDm={rooms.some((r) => r.id === modal.id) ? openDm : null}
+          />
         )}
         {modal?.type === 'create-room' && (
           <CreateRoomModal onCreate={handleCreateRoom} onClose={() => setModal(null)} />

@@ -21,6 +21,22 @@ export class ConversationsService {
           some: { user_id: userId, left_at: null },
         },
       },
+      include: {
+        members: {
+          where: { left_at: null },
+          select: {
+            user_id: true,
+            member_role: true,
+            user: {
+              select: {
+                id: true,
+                display_name: true,
+                preferred_lang: true,
+              },
+            },
+          },
+        },
+      },
       orderBy: { last_message_at: 'desc' },
     });
   }
@@ -167,6 +183,9 @@ export class ConversationsService {
         expires_at: { gt: now },
       },
       include: {
+        sender: {
+          select: { id: true, display_name: true },
+        },
         translations: {
           where: { target_lang: preferredLang },
         },

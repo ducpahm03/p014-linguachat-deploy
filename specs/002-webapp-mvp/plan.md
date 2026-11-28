@@ -20,7 +20,7 @@ Kiến trúc sử dụng mô hình **Polyglot Monorepo**:
 
 **Language/Version**: TypeScript 5.x (Node.js 20 LTS) cho `backend/` & `frontend/`; Python 3.11+ cho AI Service (`src/`).  
 **Primary Dependencies**:
-- *Backend (`backend/`)*: `@nestjs/core`, `@nestjs/websockets`, `@nestjs/platform-socket.io`, `@nestjs/jwt`, `@nestjs/swagger` (Swagger UI `/docs` kiểm thử API), `bcrypt`, `prisma` / `@prisma/client`, `ioredis`, `class-validator`, `axios`, `nodemailer` (gửi email OTP đặt lại mật khẩu `FR-001a`).
+- *Backend (`backend/`)*: `@nestjs/core`, `@nestjs/websockets`, `@nestjs/platform-socket.io`, `@nestjs/jwt`, `@nestjs/swagger` (Swagger UI `/docs` kiểm thử API), `bcrypt`, `prisma` / `@prisma/client`, `ioredis`, `class-validator`, `axios`, `nodemailer` (gửi email OTP đặt lại mật khẩu `FR-001a`), `google-auth-library` (xác thực Google ID Token `FR-001b`).
 - *Frontend (`frontend/`)*: `react`, `react-dom`, `vite`, `tailwindcss`, `socket.io-client`, `axios`, `lucide-react`, `zustand` (hoặc React Context).
 **Storage**: PostgreSQL 16 (bật extension `pgvector`, gồm 18 bảng từ `ERD.png`) + Redis 7 (In-memory cache & Ephemeral context TTL 30 phút).  
 **Testing**: Jest + Supertest (`backend/` unit & contract tests), Vitest + React Testing Library (`frontend/`).  

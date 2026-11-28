@@ -1,10 +1,26 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { UserStatus } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { UpdatePreferencesDto } from './dto/update-preferences.dto';
 
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async listDirectory(currentUserId: string) {
+    return this.prisma.user.findMany({
+      where: {
+        status: UserStatus.ACTIVE,
+        id: { not: currentUserId },
+      },
+      select: {
+        id: true,
+        display_name: true,
+        preferred_lang: true,
+      },
+      orderBy: { display_name: 'asc' },
+    });
+  }
 
   async updatePreferences(userId: string, dto: UpdatePreferencesDto) {
     const updateData: { preferred_lang?: string; display_mode?: UpdatePreferencesDto['display_mode'] } = {};

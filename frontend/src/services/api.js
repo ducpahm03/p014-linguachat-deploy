@@ -5,8 +5,9 @@ import { ACCOUNTS, GIF_MOCK } from '../data/mockData';
 export const CONFIG = {
   // Khi backend chạy, chuyển thành false (hoặc đặt VITE_USE_MOCK="true" trong .env nếu muốn chạy mock)
   USE_MOCK: import.meta.env.VITE_USE_MOCK === 'true' ? true : false,
-  API_URL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000',
+  API_URL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1',
   WS_URL: import.meta.env.VITE_WS_URL || 'http://localhost:3000',
+  GOOGLE_CLIENT_ID: import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
   FEATURES: { recap: true },
 };
 
@@ -63,6 +64,44 @@ export const api = {
         role: (data.user.role || 'USER').toLowerCase(),
         lang: (data.user.preferred_lang || 'vi').toUpperCase(),
         display_mode: data.user.display_mode,
+      },
+    };
+  },
+
+  // POST /auth/google
+  googleLogin: async (idToken) => {
+    if (CONFIG.USE_MOCK) {
+      return mock(
+        () => ({
+          token: 'mock-google-token',
+          user: {
+            id: 'u-google-mock',
+            name: 'Google Demo User',
+            email: 'demo.google@gmail.com',
+            role: 'user',
+            lang: 'VI',
+            display_mode: 'BOTH',
+            needs_onboarding: true,
+          },
+          isNewUser: true,
+          needsOnboarding: true,
+        }),
+        400,
+      );
+    }
+    const data = await http('/auth/google', 'POST', { id_token: idToken });
+    return {
+      token: data.access_token,
+      isNewUser: Boolean(data.is_new_user),
+      needsOnboarding: Boolean(data.needs_onboarding),
+      user: {
+        id: data.user.id,
+        name: data.user.display_name || data.user.email,
+        email: data.user.email,
+        role: (data.user.role || 'USER').toLowerCase(),
+        lang: (data.user.preferred_lang || 'vi').toUpperCase(),
+        display_mode: data.user.display_mode,
+        needs_onboarding: Boolean(data.needs_onboarding),
       },
     };
   },
@@ -125,6 +164,12 @@ export const api = {
       latency: '280ms',
       translations: { [targetLang]: '[Đã dịch] ' + m.originalText }
     }), 500);
+  },
+
+  // GET /users (Danh bạ thành viên ACTIVE)
+  getUsers: async () => {
+    if (CONFIG.USE_MOCK) return [];
+    return http('/users', 'GET');
   },
 
   // GET /conversations
@@ -245,9 +290,17 @@ export const api = {
   sendGif: m =>
     CONFIG.USE_MOCK ? mock(() => ({}), 200) : http('/messages', 'POST', m),
 
-  // Profile & Settings
-  saveProfile: d =>
-    CONFIG.USE_MOCK ? mock(() => ({}), 200) : http('/users/me/profile', 'PUT', d),
+  // Profile & Settings (MVP backend persists preferred_lang & display_mode via PATCH /users/me/preferences)
+  saveProfile: async (d) => {
+    if (CONFIG.USE_MOCK) return mock(() => ({}), 200);
+    const payload = {};
+    if (d.lang) payload.preferred_lang = String(d.lang).toLowerCase();
+    if (d.display_mode) payload.display_mode = d.display_mode;
+    if (Object.keys(payload).length > 0) {
+      return http('/users/me/preferences', 'PATCH', payload);
+    }
+    return { ok: true, localOnly: true };
+  },
 
   saveSettings: d => {
     if (CONFIG.USE_MOCK) return mock(() => ({}), 200);

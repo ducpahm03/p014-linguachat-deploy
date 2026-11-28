@@ -67,6 +67,25 @@ paths:
         "401": { description: Sai mật khẩu hoặc email }
         "403": { description: Tài khoản đang bị khóa (LOCKED) }
 
+  /auth/google:
+    post:
+      summary: Đăng nhập / Đăng ký lần đầu bằng Google Sign-In ID Token (FR-001b)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_token]
+              properties:
+                id_token: { type: string, description: Google Identity Services ID Token }
+      responses:
+        "200": { description: Trả về access_token (JWT 7 ngày), user, is_new_user và needs_onboarding }
+        "400": { description: Thiếu id_token hoặc dữ liệu không hợp lệ }
+        "401": { description: Token Google không hợp lệ hoặc email chưa xác minh }
+        "403": { description: Tài khoản đang bị khóa (LOCKED) }
+
   /auth/logout:
     post:
       summary: Đăng xuất phiên hiện tại
@@ -110,6 +129,13 @@ paths:
       responses:
         "200": { description: Đặt lại mật khẩu thành công }
         "400": { description: OTP sai, hết hạn, vượt quá 5 lần thử hoặc mật khẩu < 8 ký tự }
+
+  /users:
+    get:
+      summary: Danh bạ người dùng đang hoạt động (trả id, display_name, preferred_lang để mời vào phòng chat)
+      responses:
+        "200": { description: Danh sách thành viên khả dụng (không lộ email/password_hash) }
+        "401": { description: Chưa đăng nhập }
 
   /users/me/preferences:
     patch:

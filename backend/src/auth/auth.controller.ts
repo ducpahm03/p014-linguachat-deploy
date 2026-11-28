@@ -5,6 +5,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { AuthenticatedUser } from '../common/guards/jwt.strategy';
 import { AuthService } from './auth.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -33,6 +34,18 @@ export class AuthController {
   @ApiResponse({ status: 403, description: 'Tài khoản đã bị khóa (LOCKED)' })
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('google')
+  @ApiOperation({ summary: 'Đăng nhập / Đăng ký lần đầu bằng Google Sign-In ID Token (FR-001b)' })
+  @ApiResponse({ status: 200, description: 'Đăng nhập Google thành công, trả về JWT và needs_onboarding' })
+  @ApiResponse({ status: 401, description: 'Token Google không hợp lệ' })
+  @ApiResponse({ status: 403, description: 'Tài khoản đã bị khóa (LOCKED)' })
+  googleLogin(@Body() dto: GoogleLoginDto) {
+    return this.authService.googleLogin(dto);
   }
 
   @ApiBearerAuth('bearerAuth')
