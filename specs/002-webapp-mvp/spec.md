@@ -7,6 +7,12 @@
 
 ## Clarifications
 
+### Session 2026-11-28
+
+- Q: Dùng luồng Google Login nào? → A: Google Sign-In ID Token (`POST /auth/google`): Frontend lấy `id_token` từ Google Identity Services, Backend xác thực với `GOOGLE_CLIENT_ID` và cấp JWT 7 ngày của LinguaChat (tránh vướng cookie cross-domain giữa Vercel và Render).
+- Q: Quy tắc tài khoản khi đăng nhập Google? → A: Người dùng mới chỉ tham gia qua Google Login (UI giữ đăng nhập Email + Mật khẩu cho Admin / tài khoản seed, ẩn form tự đăng ký bằng mật khẩu); người dùng Google lần đầu (`is_new_user = true`) **bắt buộc chọn ngôn ngữ ưu tiên (`preferred_lang`)** ngay trước khi vào phòng chat. Tài khoản `LOCKED` vẫn bị chặn `403 LOCKED`.
+- Q: Nền tảng deploy Web? → A: Vercel (Frontend) + Render (Backend NestJS & Python AI Service) + Neon/Supabase (PostgreSQL `pgvector`) + Upstash (Redis).
+
 ### Session 2026-11-20
 
 - Q: Voice có nằm trong MVP 4 tuần không? → A: Không. MVP 4 tuần chỉ làm text chat; ghi âm và Voice message nằm ngoài phạm vi MVP, không yêu cầu triển khai hoặc nghiệm thu trong đợt này.
@@ -146,7 +152,8 @@ Admin xem danh sách tài khoản (phân quyền `USER`/`ADMIN`, khóa/mở khó
 ### Functional Requirements
 
 - **FR-000**: Hệ thống MUST có tối thiểu 2 vai trò: **End User (`USER`)** và **Admin (`ADMIN`)** (tài khoản Admin đầu tiên được tạo sẵn khi khởi tạo hệ thống). User chỉ được truy cập, gửi tin, sửa bản dịch và đánh giá trong các phòng chat mà mình là thành viên.
-- **FR-001**: Hệ thống MUST xác thực bằng **Email + Mật khẩu** (mật khẩu lưu dưới dạng mã hóa một chiều an toàn, không bao giờ lộ ra ngoài; phiên đăng nhập 7 ngày; tài khoản `LOCKED` bị chặn ngay ở thao tác kế tiếp trong `< 5s`). Đăng xuất MUST vô hiệu hóa ngay phiên hiện tại và ngắt các kết nối chat thuộc phiên đó; các phiên trên thiết bị khác MUST giữ nguyên. Google OAuth để dành cho giai đoạn sau MVP.
+- **FR-001**: Hệ thống MUST xác thực bằng **Email + Mật khẩu** (cho Admin/tài khoản sẵn có; mật khẩu lưu dưới dạng mã hóa một chiều an toàn, không bao giờ lộ ra ngoài; phiên đăng nhập 7 ngày; tài khoản `LOCKED` bị chặn ngay ở thao tác kế tiếp trong `< 5s`). Đăng xuất MUST vô hiệu hóa ngay phiên hiện tại và ngắt các kết nối chat thuộc phiên đó; các phiên trên thiết bị khác MUST giữ nguyên.
+- **FR-001b**: Hệ thống MUST hỗ trợ **Đăng nhập qua Google (Google Sign-In ID Token)** làm cổng vào chính cho người dùng mới (`POST /auth/google`): Backend xác thực chữ ký `id_token` và `email_verified = true` qua Google với `GOOGLE_CLIENT_ID`, tạo/liên kết tài khoản (`google_id`, `password_hash` có thể rỗng) và cấp JWT 7 ngày như phiên thường; nếu tài khoản mới được tạo (`is_new_user = true`), giao diện MUST hiển thị màn hình bắt buộc chọn ngôn ngữ ưu tiên (`preferred_lang`) và lưu qua `PATCH /users/me/preferences` trước khi vào phòng chat. Tài khoản `LOCKED` bị từ chối `403 LOCKED`.
 - **FR-001a**: Hệ thống MUST hỗ trợ quy trình **Quên mật khẩu**: người dùng gửi email để nhận mã OTP 6 chữ số (hiệu lực 10 phút, giới hạn ≤ 5 lần yêu cầu/phút và tối đa 5 lần nhập sai OTP), sau đó nhập email + OTP + mật khẩu mới (≥ 8 ký tự) để đặt lại mật khẩu; yêu cầu gửi OTP luôn trả thông báo chung để tránh lộ email có tồn tại hay không.
 - **FR-002**: Mọi dữ liệu nhập đầu vào MUST được kiểm tra hợp lệ (tính theo số ký tự Unicode sau khi bỏ khoảng trắng hai đầu) và hiển thị dưới dạng văn bản thuần an toàn:
   - Email đúng định dạng chuẩn; mật khẩu tối thiểu 8 ký tự.

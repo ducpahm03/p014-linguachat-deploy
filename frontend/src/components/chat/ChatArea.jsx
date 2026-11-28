@@ -253,7 +253,7 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
               value={text}
               onChange={e => setText(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && go()}
-              placeholder={aiOn ? `Nhập tiếng Việt, AI sẽ dịch sang ${{ EN: 'tiếng Anh', JA: 'tiếng Nhật' }[room.lang] || room.lang}...` : 'AI đang tắt, tin sẽ gửi nguyên bản...'}
+              placeholder={aiOn ? 'Nhập tin nhắn, AI sẽ tự nhận diện và dịch theo ngôn ngữ từng thành viên...' : 'AI đang tắt, tin sẽ gửi nguyên bản...'}
               className="flex-1 bg-transparent focus:outline-none text-sm py-1.5 px-2 text-slate-800 placeholder-slate-400"
             />
           )}
@@ -274,7 +274,7 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
             <i className="fa-solid fa-paper-plane"></i>
           </button>
         </div>
-        <p className="text-[10px] text-slate-400 mt-1.5 text-center">Mẹo demo: gõ <code>/fail</code> cuối tin để thử trạng thái dịch lỗi.</p>
+        <p className="text-[10px] text-slate-400 mt-1.5 text-center">Nhấn Enter để gửi tin nhắn (tối đa 5.000 ký tự). Bấm Toggle trên mỗi tin để đổi Gốc ↔ Dịch.</p>
       </div>
     </main>
   );

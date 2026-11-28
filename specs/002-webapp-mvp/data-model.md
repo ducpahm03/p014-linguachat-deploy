@@ -11,7 +11,7 @@
 
 ### Nhóm 1: Người dùng & Hội thoại
 1. **`users`**
-   - `id` (UUID, PK), `email` (VARCHAR, UK), `password_hash` (VARCHAR), `display_name` (VARCHAR)
+   - `id` (UUID, PK), `email` (VARCHAR, UK), `password_hash` (VARCHAR, nullable cho tài khoản Google), `google_id` (VARCHAR, UK, nullable), `display_name` (VARCHAR)
    - `role` (ENUM: `USER` | `ADMIN`), `status` (ENUM: `ACTIVE` | `LOCKED`)
    - `preferred_lang` (VARCHAR, FK → `languages.code`), `display_mode` (ENUM: `ORIGINAL` | `TRANSLATED` | `BOTH`)
    - `created_at`, `last_login_at` (TIMESTAMP)

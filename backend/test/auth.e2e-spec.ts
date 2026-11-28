@@ -1,8 +1,9 @@
-import { INestApplication, RequestMethod, ValidationPipe } from '@nestjs/common';
+import { INestApplication, RequestMethod, UnauthorizedException, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DisplayMode, UserRole, UserStatus } from '@prisma/client';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { AuthService } from '../src/auth/auth.service';
 import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter';
 import { MailService } from '../src/common/mail/mail.service';
 import { PrismaService } from '../src/common/prisma/prisma.service';
@@ -11,7 +12,8 @@ import { PasswordResetOtpValue, RedisService } from '../src/common/redis/redis.s
 interface MockUserRecord {
   id: string;
   email: string;
-  password_hash: string;
+  password_hash: string | null;
+  google_id: string | null;
   display_name: string;
   role: UserRole;
   status: UserStatus;
@@ -21,8 +23,9 @@ interface MockUserRecord {
   last_login_at: Date | null;
 }
 
-describe('US1 Auth & Preferences (e2e) — T011', () => {
+describe('US1 Auth & Preferences (e2e) — T011 & T049', () => {
   let app: INestApplication;
+  let authService: AuthService;
   const usersStore = new Map<string, MockUserRecord>();
   const blacklistStore = new Set<string>();
   const otpStore = new Map<string, PasswordResetOtpValue>();
@@ -39,9 +42,13 @@ describe('US1 Auth & Preferences (e2e) — T011', () => {
       }),
     },
     user: {
-      findUnique: jest.fn(async ({ where }: { where: { id?: string; email?: string } }) => {
+      findUnique: jest.fn(async ({ where }: { where: { id?: string; email?: string; google_id?: string } }) => {
         for (const user of usersStore.values()) {
-          if ((where.id && user.id === where.id) || (where.email && user.email === where.email)) {
+          if (
+            (where.id && user.id === where.id) ||
+            (where.email && user.email === where.email) ||
+            (where.google_id && user.google_id === where.google_id)
+          ) {
             return { ...user };
           }
         }
@@ -52,7 +59,8 @@ describe('US1 Auth & Preferences (e2e) — T011', () => {
         const created: MockUserRecord = {
           id,
           email: data.email!,
-          password_hash: data.password_hash!,
+          password_hash: data.password_hash ?? null,
+          google_id: data.google_id ?? null,
           display_name: data.display_name!,
           role: data.role ?? UserRole.USER,
           status: data.status ?? UserStatus.ACTIVE,
@@ -120,6 +128,8 @@ describe('US1 Auth & Preferences (e2e) — T011', () => {
     );
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.init();
+
+    authService = moduleRef.get(AuthService);
   });
 
   afterAll(async () => {
@@ -258,7 +268,6 @@ describe('US1 Auth & Preferences (e2e) — T011', () => {
       })
       .expect(201);
 
-    // Unknown email still returns 200 generic message and does not send mail
     mockMail.sendPasswordResetOtp.mockClear();
     await request(app.getHttpServer())
       .post('/api/v1/auth/forgot-password')
@@ -266,7 +275,6 @@ describe('US1 Auth & Preferences (e2e) — T011', () => {
       .expect(200);
     expect(mockMail.sendPasswordResetOtp).not.toHaveBeenCalled();
 
-    // Known active email receives 6-digit OTP
     await request(app.getHttpServer())
       .post('/api/v1/auth/forgot-password')
       .send({ email: 'resetme@company.com' })
@@ -274,13 +282,11 @@ describe('US1 Auth & Preferences (e2e) — T011', () => {
     expect(mockMail.sendPasswordResetOtp).toHaveBeenCalledTimes(1);
     expect(lastSentOtp).toMatch(/^\d{6}$/);
 
-    // Wrong OTP -> 400
     await request(app.getHttpServer())
       .post('/api/v1/auth/reset-password')
       .send({ email: 'resetme@company.com', otp: '000000', new_password: 'NewPassword123' })
       .expect(400);
 
-    // Valid OTP -> 200 and can login with new password
     await request(app.getHttpServer())
       .post('/api/v1/auth/reset-password')
       .send({ email: 'resetme@company.com', otp: lastSentOtp, new_password: 'NewPassword123' })
@@ -290,6 +296,71 @@ describe('US1 Auth & Preferences (e2e) — T011', () => {
       .post('/api/v1/auth/login')
       .send({ email: 'resetme@company.com', password: 'NewPassword123' })
       .expect(200);
+  });
+
+  it('FR-001b (T049): Google Sign-In creates new user with onboarding flag, re-uses existing user, blocks LOCKED & invalid tokens', async () => {
+    const spy = jest.spyOn(authService as any, 'verifyGoogleIdToken').mockImplementation(async (token: unknown) => {
+      if (token === 'valid-new-user-token') {
+        return {
+          sub: 'google-sub-001',
+          email: 'google.user@gmail.com',
+          name: 'Google User',
+          email_verified: true,
+        };
+      }
+      if (token === 'valid-locked-user-token') {
+        return {
+          sub: 'google-sub-locked',
+          email: 'locked@company.com',
+          name: 'Locked User',
+          email_verified: true,
+        };
+      }
+      throw new UnauthorizedException({ code: 'UNAUTHORIZED', message: 'Invalid Google token' });
+    });
+
+    try {
+      // 1. First Google login -> creates user + needs_onboarding = true
+      const first = await request(app.getHttpServer())
+        .post('/api/v1/auth/google')
+        .send({ id_token: 'valid-new-user-token' })
+        .expect(200);
+
+      expect(first.body.access_token).toBeDefined();
+      expect(first.body.is_new_user).toBe(true);
+      expect(first.body.needs_onboarding).toBe(true);
+      expect(first.body.user.email).toBe('google.user@gmail.com');
+      expect(first.body.user.password_hash).toBeUndefined();
+
+      // 2. Password login on Google-only account returns 401 cleanly
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email: 'google.user@gmail.com', password: 'AnyPassword123' })
+        .expect(401);
+
+      // 3. Second Google login -> existing user, needs_onboarding = false
+      const second = await request(app.getHttpServer())
+        .post('/api/v1/auth/google')
+        .send({ id_token: 'valid-new-user-token' })
+        .expect(200);
+
+      expect(second.body.is_new_user).toBe(false);
+      expect(second.body.needs_onboarding).toBe(false);
+
+      // 4. LOCKED account via Google -> 403
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/google')
+        .send({ id_token: 'valid-locked-user-token' })
+        .expect(403);
+
+      // 5. Invalid Google token -> 401
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/google')
+        .send({ id_token: 'bad-token' })
+        .expect(401);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('US1-7: rate limits POST /auth/login after 10 requests per minute (429)', async () => {
