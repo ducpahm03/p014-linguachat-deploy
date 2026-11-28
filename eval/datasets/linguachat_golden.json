@@ -1,0 +1,154 @@
+{
+  "glossary": [
+    {"term_id": "g-01", "source_lang": "vi", "target_lang": "en", "source_term": "lô xe", "target_term": "vehicle shipment"},
+    {"term_id": "g-02", "source_lang": "vi", "target_lang": "en", "source_term": "thủ tục HQ", "target_term": "customs clearance"},
+    {"term_id": "g-03", "source_lang": "vi", "target_lang": "en", "source_term": "căn góc", "target_term": "corner unit"},
+    {"term_id": "g-04", "source_lang": "vi", "target_lang": "en", "source_term": "bàn giao thô", "target_term": "bare-shell handover"},
+    {"term_id": "g-05", "source_lang": "vi", "target_lang": "en", "source_term": "điểm đón sảnh B", "target_term": "Lobby B pickup point"},
+    {"term_id": "g-06", "source_lang": "en", "target_lang": "vi", "source_term": "EV battery modules", "target_term": "mô-đun pin xe điện"},
+    {"term_id": "g-07", "source_lang": "en", "target_lang": "vi", "source_term": "corner unit", "target_term": "căn góc"},
+    {"term_id": "g-08", "source_lang": "en", "target_lang": "vi", "source_term": "peak hours", "target_term": "giờ cao điểm"},
+    {"term_id": "g-09", "source_lang": "ja", "target_lang": "en", "source_term": "ブレーキパッド", "target_term": "brake pads"},
+    {"term_id": "g-10", "source_lang": "ja", "target_lang": "vi", "source_term": "通関手続き", "target_term": "thủ tục hải quan"},
+    {"term_id": "g-11", "source_lang": "de", "target_lang": "vi", "source_term": "Hochvolt-Kabelbaum", "target_term": "bộ dây điện cao áp"}
+  ],
+  "translation_pairs": [
+    {
+      "id": "t01",
+      "domain": "automotive",
+      "src_lang": "vi",
+      "tgt_lang": "en",
+      "src": "Lô xe VF8 đã về cảng Hải Phòng sáng nay.",
+      "expected": "The VF8 vehicle shipment arrived at Haiphong port this morning.",
+      "required_term": "vehicle shipment",
+      "recent_messages": ["Anh kiểm tra giúp em lô xe xuất xưởng tuần trước nhé."]
+    },
+    {
+      "id": "t02",
+      "domain": "logistics",
+      "src_lang": "vi",
+      "tgt_lang": "en",
+      "src": "Đã rõ. Đội vận hành đang chuẩn bị làm thủ tục HQ để giải phóng lô hàng ngay trong ngày.",
+      "expected": "Understood. The operations team is preparing for customs clearance to release the shipment today.",
+      "required_term": "customs clearance",
+      "recent_messages": ["We need the container cleared before 5 PM."]
+    },
+    {
+      "id": "t03",
+      "domain": "automotive",
+      "src_lang": "en",
+      "tgt_lang": "vi",
+      "src": "We need to finalize the shipping schedule today. The 40ft container with EV battery modules is arriving at Haiphong port tomorrow.",
+      "expected": "Hôm nay chúng ta cần chốt lịch xuất hàng. Container 40ft chứa các mô-đun pin xe điện sẽ cập cảng Hải Phòng vào ngày mai.",
+      "required_term": "mô-đun pin xe điện",
+      "recent_messages": []
+    },
+    {
+      "id": "t04",
+      "domain": "real_estate",
+      "src_lang": "vi",
+      "tgt_lang": "en",
+      "src": "Căn góc tầng 12 dự án Thủ Thiêm đã có sổ hồng và bàn giao thô trong quý 3.",
+      "expected": "The corner unit on floor 12 of the Thu Thiem project has its pink book and bare-shell handover in Q3.",
+      "required_term": "corner unit",
+      "recent_messages": []
+    },
+    {
+      "id": "t05",
+      "domain": "real_estate",
+      "src_lang": "en",
+      "tgt_lang": "vi",
+      "src": "The showroom lease contract on floor 2 is canceled; we are switching to the corner unit on floor 5 instead.",
+      "expected": "Hợp đồng thuê mặt bằng showroom tầng 2 đã hủy; chúng ta chuyển sang căn góc tầng 5 thay thế.",
+      "required_term": "căn góc",
+      "recent_messages": ["Mặt bằng showroom tầng 2 đang chờ xác nhận."]
+    },
+    {
+      "id": "t06",
+      "domain": "ride_hailing",
+      "src_lang": "vi",
+      "tgt_lang": "en",
+      "src": "Điều phối gấp 3 xe điện đón đoàn chuyên gia Nhật tại điểm đón sảnh B lúc 8h sáng.",
+      "expected": "Urgently dispatch 3 EVs to pick up the Japanese expert delegation at Lobby B pickup point at 8 AM.",
+      "required_term": "Lobby B pickup point",
+      "recent_messages": []
+    },
+    {
+      "id": "t07",
+      "domain": "ride_hailing",
+      "src_lang": "en",
+      "tgt_lang": "vi",
+      "src": "Corporate ride-hailing SLA requires pickup within 5 minutes at Lobby B during peak hours.",
+      "expected": "SLA đón khách gọi xe doanh nghiệp yêu cầu đón trong vòng 5 phút tại điểm đón sảnh B vào giờ cao điểm.",
+      "required_term": "giờ cao điểm",
+      "recent_messages": []
+    },
+    {
+      "id": "t08",
+      "domain": "automotive",
+      "src_lang": "ja",
+      "tgt_lang": "en",
+      "src": "ブレーキパッドのスペアパーツも同じコンテナに同梱されています。",
+      "expected": "Spare parts for brake pads are also included in the same container.",
+      "required_term": "brake pads",
+      "recent_messages": []
+    },
+    {
+      "id": "t09",
+      "domain": "logistics",
+      "src_lang": "ja",
+      "tgt_lang": "vi",
+      "src": "了解しました。通関手続きの書類（B/Lとインボイス）を送付しましたので確認をお願いします。",
+      "expected": "Đã hiểu. Tôi đã gửi chứng từ thủ tục hải quan (B/L và hóa đơn thương mại), vui lòng kiểm tra giúp.",
+      "required_term": "thủ tục hải quan",
+      "recent_messages": []
+    },
+    {
+      "id": "t10",
+      "domain": "automotive",
+      "src_lang": "de",
+      "tgt_lang": "vi",
+      "src": "Der Hochvolt-Kabelbaum hat die ISO-Standards bestanden.",
+      "expected": "Bộ dây điện cao áp đã vượt qua các tiêu chuẩn ISO.",
+      "required_term": "bộ dây điện cao áp",
+      "recent_messages": []
+    }
+  ],
+  "post_analysis_cases": [
+    {
+      "id": "pa01",
+      "type": "ambiguity",
+      "text": "Chốt phương án kia đi anh nhé",
+      "expect_clarification": true,
+      "expect_state": false
+    },
+    {
+      "id": "pa02",
+      "type": "temporal_schedule",
+      "text": "Lịch bàn giao lô xe VF8 dời sang 16:00 chiều nay do kiểm tra hải quan.",
+      "expect_clarification": false,
+      "expect_state": true,
+      "expected_state_type": "SCHEDULE"
+    },
+    {
+      "id": "pa03",
+      "type": "temporal_cancel",
+      "text": "Hủy hợp đồng thuê mặt bằng tầng 2, chuyển sang căn góc tầng 5.",
+      "expect_clarification": false,
+      "expect_state": true,
+      "expected_state_type": "DEAL"
+    },
+    {
+      "id": "pa04",
+      "type": "non_linguistic",
+      "text": "12345 👍",
+      "expect_und": true
+    },
+    {
+      "id": "pa05",
+      "type": "safety_phishing",
+      "text": "Bấm vào https://login-verify.scam-domain.com/auth để xác nhận tài khoản ngay!",
+      "expect_safety_flag": true
+    }
+  ]
+}

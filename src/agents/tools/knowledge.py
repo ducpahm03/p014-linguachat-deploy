@@ -61,7 +61,7 @@ def calculate(expression: str) -> str:
 
 def _eval_node(node: ast.AST) -> float:
     if isinstance(node, ast.Constant):
-        if isinstance(node.value, (int, float)):
+        if isinstance(node.value, int | float):
             return node.value
         raise ValueError(f"Unsupported constant: {type(node.value)}")
     if isinstance(node, ast.UnaryOp):
