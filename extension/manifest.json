@@ -1,0 +1,60 @@
+{
+  "manifest_version": 3,
+  "name": "LinguaChat — Dual Chat Translator & AI Writing Copilot",
+  "version": "1.0.0",
+  "description": "Dịch chat song song trên Telegram, Messenger, Zalo Web (Guest miễn phí qua Google Translate; Đăng nhập Web mở khóa VIP AI, Glossary, HITL & Writing Copilot).",
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://web.telegram.org/*",
+    "https://webk.telegram.org/*",
+    "https://webz.telegram.org/*",
+    "https://www.messenger.com/*",
+    "https://www.facebook.com/*",
+    "https://chat.zalo.me/*",
+    "https://mail.google.com/*",
+    "https://clients5.google.com/*",
+    "https://translate.googleapis.com/*",
+    "https://api.mymemory.translated.net/*",
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*",
+    "http://localhost:5173/*",
+    "http://127.0.0.1:5173/*",
+    "https://*.vercel.app/*",
+    "https://*.onrender.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost:5173/*",
+        "http://127.0.0.1:5173/*",
+        "https://*.vercel.app/*"
+      ],
+      "js": ["auth-bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://web.telegram.org/*",
+        "https://webk.telegram.org/*",
+        "https://webz.telegram.org/*",
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/*",
+        "https://chat.zalo.me/*",
+        "https://mail.google.com/*"
+      ],
+      "js": ["content.js"],
+      "css": ["style.css"],
+      "run_at": "document_end"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "LinguaChat Extension"
+  }
+}

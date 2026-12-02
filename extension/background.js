@@ -1,0 +1,376 @@
+// LinguaChat Browser Extension — Background Service Worker (003-chrome-extension + 005-writing-copilot)
+// Supports Guest Free MT (clients5 -> gtx -> mymemory) and Authenticated VIP AI Mode synced from Web App.
+
+const DEFAULT_SESSION = {
+  mode: 'guest',
+  access_token: null,
+  api_base_url: 'http://localhost:3000/api/v1',
+  web_app_url: 'http://localhost:5173',
+  user: null,
+  synced_at: null,
+};
+
+const DEFAULT_PREFS = {
+  enabled_global: true,
+  disabled_hosts: [],
+  target_lang: 'vi',
+  translation_tier: 'auto_vip_or_free',
+  layout: 'side-by-side',
+  default_tone: 'fix_only',
+  read_context: true,
+};
+
+async function getState() {
+  const data = await chrome.storage.local.get(['session', 'prefs']);
+  return {
+    session: { ...DEFAULT_SESSION, ...(data.session || {}) },
+    prefs: { ...DEFAULT_PREFS, ...(data.prefs || {}) },
+  };
+}
+
+async function downgradeToGuest(reasonCode = 'UNAUTHORIZED') {
+  const { session } = await getState();
+  const nextSession = {
+    ...session,
+    mode: 'guest',
+    access_token: null,
+    user: null,
+    last_error: reasonCode,
+  };
+  await chrome.storage.local.set({ session: nextSession });
+  broadcastSessionUpdate(nextSession);
+  return nextSession;
+}
+
+function broadcastSessionUpdate(session) {
+  if (!chrome?.tabs?.query) return;
+  chrome.tabs.query({}, (tabs) => {
+    (tabs || []).forEach((tab) => {
+      if (tab?.id) {
+        try {
+          chrome.tabs.sendMessage(tab.id, { type: 'LC_SESSION_UPDATED', session });
+        } catch {}
+      }
+    });
+  });
+}
+
+// ==================== Free MT Chain (Guest Mode & Fallback) ====================
+
+async function translateBatchClients5(texts, targetLang) {
+  const params = new URLSearchParams();
+  texts.forEach((t) => params.append('q', t));
+  const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(targetLang)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: params.toString(),
+  });
+  if (!res.ok) throw new Error(`clients5 HTTP ${res.status}`);
+  const data = await res.json();
+  if (!Array.isArray(data)) throw new Error('clients5 unexpected payload');
+  return data.map((item, idx) => {
+    if (typeof item === 'string') return item;
+    if (Array.isArray(item) && typeof item[0] === 'string') return item[0];
+    return texts[idx];
+  });
+}
+
+async function translateBatchGtx(texts, targetLang) {
+  const SEP = '\n|||SEP|||\n';
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(texts.join(SEP))}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`gtx HTTP ${res.status}`);
+  const data = await res.json();
+  if (Array.isArray(data) && Array.isArray(data[0])) {
+    const full = data[0].map((item) => item?.[0]).filter(Boolean).join('');
+    const parts = full.split(/\s*\|\|\|SEP\|\|\|\s*/);
+    if (parts.length === texts.length) return parts;
+  }
+  throw new Error('gtx split mismatch');
+}
+
+async function translateBatchMyMemory(texts, targetLang) {
+  const results = [];
+  for (const t of texts) {
+    try {
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(t)}&langpair=en|${encodeURIComponent(targetLang)}`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        results.push(t);
+        continue;
+      }
+      const data = await res.json();
+      results.push(data?.responseData?.translatedText || t);
+    } catch {
+      results.push(t);
+    }
+  }
+  return results;
+}
+
+async function translateFreeChain(texts, targetLang, engineLabel = 'FREE_MT', sourceLabel = 'free_mt') {
+  let translated;
+  try {
+    translated = await translateBatchClients5(texts, targetLang);
+  } catch {
+    try {
+      translated = await translateBatchGtx(texts, targetLang);
+    } catch {
+      translated = await translateBatchMyMemory(texts, targetLang);
+    }
+  }
+  return translated.map((text) => ({
+    text,
+    engine: engineLabel,
+    source: sourceLabel,
+    status: engineLabel === 'MT_FALLBACK' ? 'FALLBACK' : 'OK',
+  }));
+}
+
+// ==================== Message Router ====================
+
+async function handleMessage(request) {
+  if (!request || !request.type) {
+    return { success: false, error: 'Missing request type' };
+  }
+
+  if (request.type === 'OPEN_WEB_LOGIN') {
+    const { session } = await getState();
+    const webBase = (request.webAppUrl || session.web_app_url || DEFAULT_SESSION.web_app_url).replace(/\/+$/, '');
+    const loginUrl = `${webBase}/?connect_extension=1`;
+    await chrome.tabs.create({ url: loginUrl });
+    return { success: true, url: loginUrl };
+  }
+
+  if (request.type === 'SAVE_EXTENSION_AUTH') {
+    const { session, prefs } = await getState();
+    const payload = request.payload || {};
+    if (!payload.access_token || !payload.user) {
+      return { success: false, error: 'Invalid auth payload' };
+    }
+    const nextSession = {
+      mode: 'vip',
+      access_token: payload.access_token,
+      api_base_url: (payload.api_base_url || session.api_base_url || DEFAULT_SESSION.api_base_url).replace(/\/+$/, ''),
+      web_app_url: (payload.web_app_url || session.web_app_url || DEFAULT_SESSION.web_app_url).replace(/\/+$/, ''),
+      user: payload.user,
+      synced_at: new Date().toISOString(),
+      last_error: null,
+    };
+    const nextPrefs = payload.user.preferred_lang
+      ? { ...prefs, target_lang: String(payload.user.preferred_lang).toLowerCase() }
+      : prefs;
+    await chrome.storage.local.set({ session: nextSession, prefs: nextPrefs });
+    broadcastSessionUpdate(nextSession);
+    return { success: true, session: nextSession };
+  }
+
+  if (request.type === 'LOGOUT_EXTENSION') {
+    const next = await downgradeToGuest('LOGGED_OUT');
+    return { success: true, session: next };
+  }
+
+  if (request.type === 'SYNC_SESSION') {
+    const { session } = await getState();
+    if (!session.access_token || session.mode !== 'vip') {
+      return { success: false, code: 'GUEST', session };
+    }
+    try {
+      const res = await fetch(`${session.api_base_url}/extension/session`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (res.status === 401 || res.status === 403) {
+        const code = res.status === 403 ? 'LOCKED' : 'UNAUTHORIZED';
+        const nextSession = await downgradeToGuest(code);
+        return { success: false, code, session: nextSession };
+      }
+      if (!res.ok) {
+        return { success: false, code: 'SYNC_ERROR', status: res.status };
+      }
+      const data = await res.json();
+      const updated = {
+        ...session,
+        mode: 'vip',
+        user: data.user,
+        synced_at: new Date().toISOString(),
+        last_error: null,
+      };
+      await chrome.storage.local.set({ session: updated });
+      return { success: true, session: updated };
+    } catch (err) {
+      return { success: false, code: 'NETWORK_ERROR', error: err?.message || String(err) };
+    }
+  }
+
+  if (request.type === 'TRANSLATE_BATCH') {
+    const texts = Array.isArray(request.texts) ? request.texts : [];
+    if (texts.length === 0) return { success: true, results: [] };
+
+    const { session, prefs } = await getState();
+    const targetLang = (request.targetLang || prefs.target_lang || 'vi').toLowerCase();
+    const useVip = session.mode === 'vip' && Boolean(session.access_token) && prefs.translation_tier !== 'free_only';
+
+    if (!useVip) {
+      const results = await translateFreeChain(texts, targetLang, 'FREE_MT', 'free_mt');
+      return { success: true, mode: 'guest', results };
+    }
+
+    try {
+      const recentContext = prefs.read_context && Array.isArray(request.recentContext)
+        ? request.recentContext.slice(-6).map((s) => String(s).slice(0, 400))
+        : [];
+      const res = await fetch(`${session.api_base_url}/extension/translate-batch`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          platform: request.platform || 'web',
+          room_key: request.roomKey || 'default-room',
+          target_lang: targetLang,
+          recent_context: recentContext,
+          items: texts.map((text, idx) => ({ id: String(idx), text })),
+        }),
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        const code = res.status === 403 ? 'LOCKED' : 'UNAUTHORIZED';
+        await downgradeToGuest(code);
+        const results = await translateFreeChain(texts, targetLang, 'FREE_MT', 'free_mt');
+        return { success: true, mode: 'guest', downgraded: code, results };
+      }
+
+      if (res.status === 402 || res.status === 429 || res.status >= 500 || !res.ok) {
+        const results = await translateFreeChain(texts, targetLang, 'MT_FALLBACK', 'fallback');
+        return { success: true, mode: 'vip_fallback', fallbackStatus: res.status, results };
+      }
+
+      const data = await res.json();
+      const results = (data.results || []).map((item, idx) => ({
+        text: item.translated_text || texts[idx],
+        engine: item.engine || 'LLM',
+        source: item.source || 'llm',
+        detected_lang: item.detected_lang || 'auto',
+        status: item.status || 'OK',
+        glossary_terms: item.glossary_terms || [],
+      }));
+      return { success: true, mode: 'vip', results };
+    } catch {
+      const results = await translateFreeChain(texts, targetLang, 'MT_FALLBACK', 'fallback');
+      return { success: true, mode: 'vip_fallback', results };
+    }
+  }
+
+  if (request.type === 'HITL_OVERRIDE') {
+    const { session } = await getState();
+    if (session.mode !== 'vip' || !session.access_token) {
+      return {
+        success: false,
+        code: 'VIP_REQUIRED',
+        message: 'Tính năng VIP — Cần đăng nhập LinguaChat qua Web.',
+      };
+    }
+
+    try {
+      const res = await fetch(`${session.api_base_url}/extension/hitl-override`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify(request.payload),
+      });
+      if (res.status === 401 || res.status === 403) {
+        const code = res.status === 403 ? 'LOCKED' : 'UNAUTHORIZED';
+        await downgradeToGuest(code);
+        return { success: false, code, message: 'Phiên đăng nhập đã hết hạn hoặc tài khoản bị khóa.' };
+      }
+      if (!res.ok) {
+        return { success: false, code: 'HITL_ERROR', status: res.status };
+      }
+      const data = await res.json();
+      return { success: true, ...data };
+    } catch (err) {
+      return { success: false, code: 'NETWORK_ERROR', error: err?.message || String(err) };
+    }
+  }
+
+  if (request.type === 'WRITING_ASSIST') {
+    const { session, prefs } = await getState();
+    if (session.mode !== 'vip' || !session.access_token) {
+      return {
+        success: false,
+        code: 'VIP_REQUIRED',
+        message: 'Tính năng VIP — Cần đăng nhập LinguaChat qua Web để dùng Writing Copilot.',
+      };
+    }
+
+    const payload = { ...(request.payload || {}) };
+    if (!prefs.read_context) {
+      payload.recent_messages = [];
+    }
+    if (!payload.tone) {
+      payload.tone = prefs.default_tone || 'fix_only';
+    }
+
+    try {
+      const res = await fetch(`${session.api_base_url}/ai/writing-assist`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 401 || res.status === 403) {
+        const code = res.status === 403 ? 'LOCKED' : 'UNAUTHORIZED';
+        await downgradeToGuest(code);
+        return { success: false, code, message: 'Phiên đã hết hạn hoặc tài khoản bị khóa.' };
+      }
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          success: false,
+          code: body.code || (res.status === 402 ? 'BUDGET_EXHAUSTED' : res.status === 429 ? 'RATE_LIMITED' : 'AI_UNAVAILABLE'),
+          message: body.message || 'Không thể kết nối trợ lý soạn thảo.',
+          status: res.status,
+        };
+      }
+      return { success: true, data: body };
+    } catch (err) {
+      return { success: false, code: 'NETWORK_ERROR', message: err?.message || String(err) };
+    }
+  }
+
+  return { success: false, error: `Unknown message type: ${request.type}` };
+}
+
+if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+  chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
+    handleMessage(request)
+      .then((res) => {
+        try {
+          sendResponse(res);
+        } catch {}
+      })
+      .catch((err) => {
+        try {
+          sendResponse({ success: false, error: err?.message || String(err) });
+        } catch {}
+      });
+    return true;
+  });
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    DEFAULT_SESSION,
+    DEFAULT_PREFS,
+    handleMessage,
+    translateFreeChain,
+    downgradeToGuest,
+  };
+}

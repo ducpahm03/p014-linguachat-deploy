@@ -13,6 +13,7 @@ import ProfileModal from './components/modals/ProfileModal';
 import { CreateRoomModal, ManageMembersModal } from './components/modals/CreateRoomModal';
 import OnboardingLanguageModal from './components/modals/OnboardingLanguageModal';
 import AdminPortal from './components/admin/AdminPortal';
+import ExtensionConnectBanner from './components/auth/ExtensionConnectBanner';
 
 function formatTime(iso) {
   const d = iso ? new Date(iso) : new Date();
@@ -122,6 +123,9 @@ export default function App() {
   const [mode, setMode] = useState(() => displayModeToUi(user?.display_mode));
   const [aiOn, setAiOn] = useState(true);
   const [modal, setModal] = useState(null);
+  const [extConnectOpen, setExtConnectOpen] = useState(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('connect_extension') === '1',
+  );
   const [settings, setSettings] = useState(() => {
     const d = { lang: user?.lang || 'VI', notify: true, sound: true, privacy: true };
     try {
@@ -634,6 +638,20 @@ export default function App() {
 
         <RightSidebar glossary={glossary} setGlossary={setGlossary} role={role} toast={toast} aiOn={aiOn} />
         <Toast text={toastText} />
+        {extConnectOpen && (
+          <ExtensionConnectBanner
+            token={(() => {
+              try {
+                return localStorage.getItem('lc_token') || '';
+              } catch {
+                return '';
+              }
+            })()}
+            user={user}
+            apiBaseUrl={CONFIG.API_URL}
+            onDismiss={() => setExtConnectOpen(false)}
+          />
+        )}
 
         {modal?.type === 'settings' && (
           <SettingsModal

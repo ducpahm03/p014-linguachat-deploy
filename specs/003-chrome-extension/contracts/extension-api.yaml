@@ -1,0 +1,194 @@
+openapi: 3.0.3
+info:
+  title: LinguaChat Browser Extension API (003-chrome-extension)
+  version: 1.0.0
+  description: >
+    Hợp đồng giao tiếp giữa LinguaChat Browser Extension (Chrome/Edge MV3),
+    LinguaChat Web App (?connect_extension=1) và NestJS Backend API.
+    Lưu ý: Chế độ Guest (chưa đăng nhập) KHÔNG gọi các API này.
+    Chế độ Writing Copilot tái sử dụng POST /api/v1/ai/writing-assist (005-writing-copilot).
+
+paths:
+  /api/v1/extension/session:
+    get:
+      summary: "[VIP Sync] Kiểm tra JWT hiện tại và đồng bộ thông tin tài khoản/ngôn ngữ ưu tiên"
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Phiên hợp lệ, tài khoản ACTIVE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtensionSessionResponse"
+        "401":
+          description: Token thiếu, hết hạn hoặc đã logout trên Web (jti blacklisted)
+        "403":
+          description: Tài khoản bị khóa (LOCKED)
+
+  /api/v1/extension/translate-batch:
+    post:
+      summary: "[VIP Reader] Dịch batch tối đa 15 tin nhắn từ app chat ngoài (AI + Glossary + PII + Fallback)"
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtensionTranslateBatchRequest"
+      responses:
+        "200":
+          description: Danh sách bản dịch theo đúng thứ tự đầu vào kèm nhãn nguồn (llm/cache/fallback/user_edit)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtensionTranslateBatchResponse"
+        "400":
+          description: Payload không hợp lệ (rỗng, > 15 items, hoặc item > 5000 ký tự)
+        "401":
+          description: Chưa đăng nhập hoặc JWT hết hạn -> Extension hạ về Guest
+        "402":
+          description: Hết ngân sách AI 50 USD (BUDGET_EXHAUSTED) -> Extension chuyển sang Free MT
+        "403":
+          description: Tài khoản LOCKED -> Extension thu hồi VIP & hạ về Guest
+        "429":
+          description: Vượt giới hạn tần suất (30 req/phút/user) -> Extension backoff hoặc hạ Free MT
+
+  /api/v1/extension/hitl-override:
+    post:
+      summary: "[VIP HITL] Lưu bản chỉnh sửa trực tiếp (TTL 30m) và tùy chọn đánh giá bản dịch"
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtensionHitlOverrideRequest"
+      responses:
+        "200":
+          description: Đã lưu bản sửa HITL vào Redis 30m cho phòng chat ngoài
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cached:
+                    type: boolean
+                  ttl_seconds:
+                    type: integer
+                    example: 1800
+        "401":
+          description: Chưa đăng nhập / JWT hết hạn
+        "403":
+          description: Tài khoản LOCKED
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ExtensionSessionResponse:
+      type: object
+      properties:
+        user:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string }
+            display_name: { type: string }
+            preferred_lang: { type: string, example: "vi" }
+            role: { type: string, enum: [USER, ADMIN] }
+            status: { type: string, enum: [ACTIVE, LOCKED] }
+
+    ExtensionTranslateBatchRequest:
+      type: object
+      required: [platform, room_key, target_lang, items]
+      properties:
+        platform:
+          type: string
+          enum: [telegram, messenger, zalo, gmail, web]
+        room_key:
+          type: string
+          maxLength: 128
+          description: Hash ổn định của URL cuộc chat (vd chat_id) để cô lập HITL 30m
+        target_lang:
+          type: string
+          example: "vi"
+        recent_context:
+          type: array
+          maxItems: 6
+          items:
+            type: string
+            maxLength: 400
+          description: Tối đa 6 tin gần nhất (rỗng nếu user tắt công tắc Đọc ngữ cảnh)
+        items:
+          type: array
+          minItems: 1
+          maxItems: 15
+          items:
+            type: object
+            required: [id, text]
+            properties:
+              id: { type: string, maxLength: 64 }
+              text: { type: string, minLength: 1, maxLength: 5000 }
+
+    ExtensionTranslateItemResult:
+      type: object
+      properties:
+        id: { type: string }
+        detected_lang: { type: string }
+        translated_text: { type: string, nullable: true }
+        engine: { type: string, enum: [LLM, CACHE, MT_FALLBACK, USER_EDIT] }
+        source: { type: string, enum: [llm, cache, fallback, user_edit] }
+        latency_ms: { type: integer }
+        status: { type: string, enum: [OK, FALLBACK, FAILED] }
+        glossary_terms:
+          type: array
+          items:
+            type: object
+            properties:
+              source_term: { type: string }
+              target_term: { type: string }
+
+    ExtensionTranslateBatchResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtensionTranslateItemResult"
+
+    ExtensionHitlOverrideRequest:
+      type: object
+      required: [platform, room_key, source_lang, target_lang, original_text, new_translation]
+      properties:
+        platform:
+          type: string
+          enum: [telegram, messenger, zalo, gmail, web]
+        room_key:
+          type: string
+          maxLength: 128
+        source_lang:
+          type: string
+          example: "en"
+        target_lang:
+          type: string
+          example: "vi"
+        original_text:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        new_translation:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        rating_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
