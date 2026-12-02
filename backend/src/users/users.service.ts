@@ -16,6 +16,7 @@ export class UsersService {
       select: {
         id: true,
         display_name: true,
+        email: true,
         preferred_lang: true,
       },
       orderBy: { display_name: 'asc' },

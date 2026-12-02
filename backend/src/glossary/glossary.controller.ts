@@ -53,3 +53,16 @@ export class GlossaryController {
     return this.glossaryService.reviewFeedback(id, req.user.id, dto);
   }
 }
+
+@ApiTags('Glossary')
+@ApiBearerAuth('bearerAuth')
+@Controller('glossary')
+export class PublicGlossaryController {
+  constructor(private readonly glossaryService: GlossaryService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Danh sách thuật ngữ Glossary đang hoạt động (chỉ đọc cho mọi thành viên)' })
+  listActiveGlossary() {
+    return this.glossaryService.listGlossary();
+  }
+}

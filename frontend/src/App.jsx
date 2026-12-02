@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppCtx } from './contexts/AppContext';
 import { GLOSSARY0 } from './data/mockData';
 import { api, connectSocket, joinSocketConversation, sendSocketMessage, CONFIG } from './services/api';
+import { getUiStrings } from './lib/i18n';
 import { Toast } from './components/ui/Common';
 import LoginScreen from './components/auth/LoginScreen';
 import LandingPage from './components/auth/LandingPage';
@@ -103,14 +104,7 @@ function mapMessageFromApi(msg, currentUser) {
     thread: msg.thread_id || null,
     time: formatTime(msg.created_at),
     createdAt: msg.created_at,
-    clarify:
-      msg.clarification && msg.clarification.status === 'PENDING'
-        ? {
-            id: msg.clarification.id,
-            question: msg.clarification.reason,
-            options: Array.isArray(msg.clarification.options) ? msg.clarification.options : [],
-          }
-        : null,
+    clarify: null,
   };
 }
 
@@ -207,9 +201,9 @@ export default function App() {
     loadConversations();
   }, [loadConversations]);
 
-  // Load real glossary entries from GET /admin/glossary for ADMIN
+  // Load real glossary entries from GET /glossary for all authenticated members
   const loadGlossary = useCallback(async () => {
-    if (!userId || role !== 'admin') return;
+    if (!userId) return;
     try {
       const list = await api.glossary.list();
       const mapped = (Array.isArray(list) ? list : []).map((entry) => {
@@ -225,9 +219,9 @@ export default function App() {
       });
       setGlossary(mapped);
     } catch (err) {
-      toast(err?.message || 'Không tải được danh sách từ điển Glossary.');
+      toast(err?.message || 'Không tải được danh sách từ điển.');
     }
-  }, [userId, role, toast]);
+  }, [userId, toast]);
 
   useEffect(() => {
     loadGlossary();
@@ -366,14 +360,9 @@ export default function App() {
             : m.translations,
         }));
       },
-      onClarificationChip: (payload) => {
-        patch(payload.message_id, {
-          clarify: {
-            id: payload.clarification_id,
-            question: payload.reason,
-            options: Array.isArray(payload.options) ? payload.options : [],
-          },
-        });
+      onClarificationChip: () => {
+        // Post-send yellow clarification box disabled per 2026-12-02 UX decision;
+        // ambiguity hints are shown pre-send while drafting in ChatArea.
       },
       onGatewayError: (err) => {
         toast(err?.message || 'Lỗi kết nối WebSocket.');
@@ -608,6 +597,7 @@ export default function App() {
   }
 
   const room = rooms.find((r) => r.id === roomId) || null;
+  const ui = getUiStrings(settings?.lang || user?.lang);
 
   return (
     <AppCtx.Provider value={{ me: user, openProfile: (id) => setModal({ type: 'profile', id }) }}>
@@ -660,15 +650,15 @@ export default function App() {
             <div className="w-14 h-14 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center text-2xl mb-3">
               <i className="fa-regular fa-comments"></i>
             </div>
-            <h2 className="text-lg font-bold text-slate-800 mb-1">Chưa có phòng chat nào được chọn</h2>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">{ui.noRoomTitle}</h2>
             <p className="text-sm text-slate-500 mb-4 max-w-sm">
-              Tạo một phòng chat mới hoặc chọn phòng từ thanh bên trái để bắt đầu trò chuyện song ngữ.
+              {ui.noRoomDesc}
             </p>
             <button
               onClick={() => setModal({ type: 'create-room' })}
-              className="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm"
+              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm"
             >
-              + Tạo phòng chat mới
+              + {ui.createRoom}
             </button>
           </main>
         )}

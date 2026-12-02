@@ -65,6 +65,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   async handleConnection(client: Socket) {
+    let resolveAuthReady!: () => void;
+    client.data = client.data || {};
+    client.data.authReady = new Promise<void>((resolve) => {
+      resolveAuthReady = resolve;
+    });
+
     try {
       const token = (client.handshake?.auth?.token as string | undefined)?.replace(/^Bearer\s+/i, '');
       if (!token) {
@@ -115,6 +121,17 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.data.user = { ...user, jti: payload.jti };
       client.join(`user:${user.id}`);
 
+      // Auto-join all active conversation rooms so realtime messages never miss even before join_conversation
+      if (typeof this.prisma.conversationMember?.findMany === 'function') {
+        const memberships = await this.prisma.conversationMember.findMany({
+          where: { user_id: user.id, left_at: null },
+          select: { conversation_id: true },
+        });
+        for (const m of memberships) {
+          client.join(`conv:${m.conversation_id}`);
+        }
+      }
+
       if (!this.sessionSockets.has(payload.jti)) {
         this.sessionSockets.set(payload.jti, new Set());
       }
@@ -127,6 +144,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     } catch {
       client.emit('error_event', { code: 'UNAUTHORIZED', message: 'Xác thực WebSocket thất bại.' });
       client.disconnect(true);
+    } finally {
+      resolveAuthReady();
     }
   }
 
@@ -172,6 +191,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: { conversation_id: string; last_message_at?: string },
   ) {
+    if (client.data?.authReady) {
+      await client.data.authReady;
+    }
     const user = client.data?.user;
     if (!user) {
       client.emit('error_event', { code: 'UNAUTHORIZED', message: 'Chưa xác thực.' });
@@ -219,6 +241,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: SendMessagePayload,
   ) {
+    if (client.data?.authReady) {
+      await client.data.authReady;
+    }
     const user = client.data?.user;
     if (!user) {
       client.emit('error_event', { code: 'UNAUTHORIZED', message: 'Chưa xác thực.' });
