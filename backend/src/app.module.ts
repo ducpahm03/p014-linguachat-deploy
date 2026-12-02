@@ -21,6 +21,7 @@ import { ConversationsModule } from './conversations/conversations.module';
 import { GlossaryModule } from './glossary/glossary.module';
 import { HitlModule } from './hitl/hitl.module';
 import { UsersModule } from './users/users.module';
+import { WritingAssistModule } from './writing-assist/writing-assist.module';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { UsersModule } from './users/users.module';
     HitlModule,
     GlossaryModule,
     AdminModule,
+    WritingAssistModule,
   ],
   controllers: [AppController],
   providers: [

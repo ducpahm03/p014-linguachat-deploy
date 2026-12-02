@@ -15,12 +15,15 @@ import secrets
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
 
 from src.agents.translation_graph import run_post_analysis_and_callback, run_realtime_translation
+from src.agents.writing_harness import run_writing_assist
 from src.config import get_settings
 from src.models.bridge_schemas import (
     GlossaryEmbedRequest,
     GlossaryEmbedResponse,
     HitlOverrideRequest,
     HitlOverrideResponse,
+    InternalWritingAssistRequest,
+    InternalWritingAssistResponse,
     UnifiedMessageEvent,
     UnifiedTranslationResult,
 )
@@ -92,3 +95,13 @@ async def embed_glossary_term(payload: GlossaryEmbedRequest) -> GlossaryEmbedRes
     persisted = await bridge_store.update_glossary_embedding(payload.term_id, embedding)
     # In non-Postgres dev/test environments, embedding still succeeds cleanly in memory
     return GlossaryEmbedResponse(term_id=payload.term_id, embedded=bool(persisted or len(embedding) == 1536))
+
+
+@internal_router.post(
+    "/writing-assist",
+    response_model=InternalWritingAssistResponse,
+    dependencies=[Depends(verify_internal_secret)],
+)
+async def writing_assist(event: InternalWritingAssistRequest) -> InternalWritingAssistResponse:
+    """005-writing-copilot Harness Agent endpoint (UnifiedMessageEvent -> UnifiedTranslationResult)."""
+    return await run_writing_assist(event)
