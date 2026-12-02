@@ -104,9 +104,12 @@ export class AiBridgeClient {
     const baseURL = this.configService.get<string>('AI_SERVICE_URL', 'http://localhost:8000/internal/v1');
     const internalSecret = this.configService.get<string>('INTERNAL_API_SECRET', '');
 
+    const configuredTimeout = Number(this.configService.get<string>('AI_WRITING_TIMEOUT_MS', '10000'));
+    const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 10000;
+
     this.http = axios.create({
       baseURL,
-      timeout: 3000, // 3.0s HTTP timeout per contracts/ai-bridge.md
+      timeout,
       headers: {
         'Content-Type': 'application/json',
         'X-Internal-Secret': internalSecret,

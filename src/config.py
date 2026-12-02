@@ -43,6 +43,9 @@ class Settings(BaseSettings):
 
     # LinguaChat Internal AI Bridge (NestJS <-> Python AI Service)
     internal_api_secret: str = ""
+    openrouter_api_key: str = ""
+    openrouter_model: str = "openai/gpt-4o-mini"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_model: str = "gemini-3.1-flash-lite"

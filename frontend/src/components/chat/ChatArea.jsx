@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useContext } from 'react';
 import { AppCtx } from '../../contexts/AppContext';
 import { THREADS } from '../../data/mockData';
 import ChatBubble from './ChatBubble';
+import WritingAssistPopover from './WritingAssistPopover';
 import EmojiPicker from '../ui/EmojiPicker';
 import GifPicker from '../ui/GifPicker';
 
@@ -13,6 +14,8 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
   const [thread, setThread] = useState('all');
   const [recording, setRecording] = useState(false);
   const [picker, setPicker] = useState(null);
+  const [writingAssistOpen, setWritingAssistOpen] = useState(false);
+  const [writingAssistLoading, setWritingAssistLoading] = useState(false);
   const endRef = useRef(null);
   const inputRef = useRef(null);
   const ctx = useContext(AppCtx);
@@ -25,8 +28,19 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
     setTimeout(() => { el?.focus(); el?.setSelectionRange(a + em.length, a + em.length); }, 0);
   };
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages.length, thread]);
-  useEffect(() => { setReplyTo(null); setThread('all'); setSearch(''); }, [room.id]);
+  useEffect(() => { endRef.current?.scrollIntoView?.({ behavior: 'smooth' }); }, [messages.length, thread]);
+  useEffect(() => { setReplyTo(null); setThread('all'); setSearch(''); setWritingAssistOpen(false); }, [room.id]);
+
+  const closeWritingAssist = () => {
+    setWritingAssistOpen(false);
+    inputRef.current?.focus();
+  };
+
+  const applyWritingAssist = (newText) => {
+    setText(newText);
+    setWritingAssistOpen(false);
+    inputRef.current?.focus();
+  };
 
   const present = [...new Set(messages.map(m => m.thread).filter(Boolean))];
   const shown = messages.filter(m =>
@@ -73,24 +87,20 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
               </h2>
               <span className="text-sm">{room.flags}</span>
             </div>
-            <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            <div className="text-xs mt-1 flex items-center gap-2" style={{ color: 'var(--text-muted)' }}>
               {room.type === 'group' ? (
-                <>
-                  {room.members || 2} thành viên •{' '}
-                  <span className="text-brand-600 font-medium">
-                    <i className="fa-solid fa-star text-amber-400"></i> Glossary: {room.domain || 'GENERAL'}
-                  </span>
-                  {onManageMembers && (
-                    <button
-                      type="button"
-                      onClick={() => onManageMembers(room)}
-                      className="ml-2 text-brand-600 hover:underline font-semibold"
-                    >
-                      + Quản lý thành viên
-                    </button>
-                  )}
-                </>
-              ) : 'Trò chuyện cá nhân'}
+                <button
+                  type="button"
+                  onClick={() => onManageMembers && onManageMembers(room)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200/80 hover:border-blue-200 font-medium transition"
+                  title="Xem danh sách & quản lý thành viên"
+                >
+                  <i className="fa-solid fa-user-group text-[10px]"></i>
+                  <span>{room.memberList?.length ?? room.members ?? 0} thành viên</span>
+                </button>
+              ) : (
+                <span>Trò chuyện cá nhân</span>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -124,10 +134,19 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
               <span className={`w-2 h-2 rounded-full ${aiOn ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
               {aiOn ? 'AI đang bật' : 'AI đã tắt'}
             </button>
-            <div className="flex items-center gap-4 text-slate-400 text-lg border-l pl-4" style={{ borderColor: 'var(--border-main)' }}>
-              <i className="fa-solid fa-phone hover:text-brand-600 cursor-pointer"></i>
-              <i className="fa-solid fa-video hover:text-brand-600 cursor-pointer"></i>
-              <i onClick={() => setSearching(!searching)} className={`fa-solid fa-magnifying-glass cursor-pointer ${searching ? 'text-brand-600' : 'hover:text-brand-600'}`}></i>
+            <div className="flex items-center gap-2 border-l pl-3" style={{ borderColor: 'var(--border-main)' }}>
+              <button
+                type="button"
+                onClick={() => setSearching(!searching)}
+                title="Tìm kiếm tin nhắn"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
+                  searching
+                    ? 'bg-blue-50 text-blue-600'
+                    : 'text-slate-400 hover:text-blue-600 hover:bg-slate-100'
+                }`}
+              >
+                <i className="fa-solid fa-magnifying-glass text-sm"></i>
+              </button>
             </div>
           </div>
         </div>
@@ -198,6 +217,16 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
           </>
         )}
 
+        <WritingAssistPopover
+          isOpen={writingAssistOpen}
+          draftText={text}
+          nativeLang={(ctx?.me?.lang || 'vi').toLowerCase()}
+          conversationId={room?.id}
+          onApply={applyWritingAssist}
+          onClose={closeWritingAssist}
+          onLoadingChange={setWritingAssistLoading}
+        />
+
         {!aiOn && (
           <div className="mb-2 mx-4 text-xs text-slate-600 bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
             <span><i className="fa-solid fa-power-off mr-1.5"></i>AI đang tắt: tin gửi đi giữ nguyên bản, không được dịch.</span>
@@ -252,29 +281,54 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
               type="text"
               value={text}
               onChange={e => setText(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && go()}
+              onKeyDown={e => {
+                if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'g') {
+                  e.preventDefault();
+                  setPicker(null);
+                  setWritingAssistOpen(true);
+                  return;
+                }
+                if (e.key === 'Enter') go();
+              }}
               placeholder={aiOn ? 'Nhập tin nhắn, AI sẽ tự nhận diện và dịch theo ngôn ngữ từng thành viên...' : 'AI đang tắt, tin sẽ gửi nguyên bản...'}
               className="flex-1 bg-transparent focus:outline-none text-sm py-1.5 px-2 text-slate-800 placeholder-slate-400"
             />
           )}
 
           <button
-            onClick={() => setRecording(!recording)}
-            className={`text-lg ml-1 ${recording ? 'text-red-500' : 'text-slate-400 hover:text-red-500'}`}
-            title="Ghi âm (STT → dịch)"
+            type="button"
+            disabled={writingAssistLoading}
+            onClick={() => {
+              setPicker(null);
+              setWritingAssistOpen(prev => !prev);
+            }}
+            aria-label="Chuốt câu với AI (Ctrl+Shift+G)"
+            title="Chuốt câu & sửa ngữ pháp (Ctrl+Shift+G)"
+            className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed ${
+              writingAssistOpen
+                ? 'bg-brand-600 text-white border-brand-600'
+                : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+            }`}
           >
-            <i className={`fa-solid ${recording ? 'fa-stop' : 'fa-microphone'}`}></i>
+            <span aria-hidden="true">✨</span>
+            <span>Chuốt câu</span>
           </button>
+
           <button
+            type="button"
             onClick={go}
             disabled={!text.trim()}
-            className={`text-xl ml-2 ${text.trim() ? 'text-brand-600 hover:text-brand-700' : 'text-slate-300'}`}
-            title="Gửi"
+            className={`w-8 h-8 rounded-full flex items-center justify-center transition ${
+              text.trim()
+                ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm'
+                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+            }`}
+            title="Gửi tin nhắn"
           >
-            <i className="fa-solid fa-paper-plane"></i>
+            <i className="fa-solid fa-paper-plane text-xs"></i>
           </button>
         </div>
-        <p className="text-[10px] text-slate-400 mt-1.5 text-center">Nhấn Enter để gửi tin nhắn (tối đa 5.000 ký tự). Bấm Toggle trên mỗi tin để đổi Gốc ↔ Dịch.</p>
+        <p className="text-[10px] text-slate-400 mt-1.5 text-center">Nhấn Enter để gửi · Bấm <b>✨ Chuốt câu</b> (Ctrl+Shift+G) để sửa câu trước khi gửi.</p>
       </div>
     </main>
   );
