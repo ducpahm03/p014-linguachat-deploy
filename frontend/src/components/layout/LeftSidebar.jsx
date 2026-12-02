@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Avatar } from '../ui/Common';
 import { CONFIG } from '../../services/api';
+import { getUiStrings } from '../../lib/i18n';
 
 export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, messages, view, setView, role, user, onLogout, settings, onModal }) {
   const [filter, setFilter] = useState('all');
+  const ui = getUiStrings(settings?.lang || user?.lang);
   const last = id => { const m = messages.filter(x => x.roomId === id); return m[m.length - 1]; };
   const list = rooms.filter(r => filter === 'all' || r.type === filter);
 
@@ -21,7 +23,7 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
           <h1 className="font-bold text-base leading-tight tracking-tight" style={{ color: 'var(--text-primary)' }}>
             LinguaChat
           </h1>
-          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Nhắn tin đa ngôn ngữ</p>
+          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{ui.tagline}</p>
         </div>
       </div>
 
@@ -31,14 +33,14 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
             onClick={() => setView(view === 'recap' ? 'chat' : 'recap')}
             className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition ${view === 'recap' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'}`}
           >
-            <i className="fa-solid fa-wand-magic-sparkles"></i> Tóm tắt hội thoại
+            <i className="fa-solid fa-wand-magic-sparkles"></i> {ui.recap}
           </button>
           {role === 'admin' && (
             <button
               onClick={() => setView(view === 'admin' ? 'chat' : 'admin')}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition ${view === 'admin' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'}`}
             >
-              <i className="fa-solid fa-shield-halved"></i> Trang quản trị
+              <i className="fa-solid fa-shield-halved"></i> {ui.adminPortal}
             </button>
           )}
         </div>
@@ -49,10 +51,10 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
           onClick={() => onModal({ type: 'create-room' })}
           className="w-full py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition"
         >
-          <i className="fa-solid fa-plus"></i> Tạo phòng mới
+          <i className="fa-solid fa-plus"></i> {ui.createRoom}
         </button>
         <div className="flex gap-1 bg-slate-100/80 p-1 rounded-lg text-xs font-medium text-slate-600 border border-slate-200/70">
-          {[['all', 'Tất cả'], ['group', 'Nhóm'], ['direct', 'Cá nhân']].map(([k, l]) => (
+          {[['all', ui.filterAll], ['group', ui.filterGroup], ['direct', ui.filterDirect]].map(([k, l]) => (
             <button
               key={k}
               onClick={() => setFilter(k)}
@@ -67,7 +69,7 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
       <div className="flex-1 overflow-y-auto p-2 space-y-1 mt-2">
         {list.length === 0 && (
           <div className="text-center text-xs text-slate-400 py-8 px-4">
-            Chưa có phòng chat nào. Bấm <b>+ Tạo phòng chat mới</b> để bắt đầu.
+            {ui.noRoomsHint}
           </div>
         )}
         {list.map(room => {
@@ -75,7 +77,7 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
           const lm = last(room.id);
           const snippet = lm
             ? (lm.gif ? '🎞️ GIF' : lm.sender.id === 'me' ? lm.originalText : (Object.values(lm.translations || {})[0] || lm.originalText || '...'))
-            : 'Chưa có tin nhắn';
+            : ui.noMessagesYet;
           return (
             <div
               key={room.id}
@@ -106,7 +108,7 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
                 </div>
                 <div className="flex items-center gap-1">
                   <p className="text-xs text-brand-600 truncate flex-1">
-                    {lm && lm.sender.id !== 'me' && <span className="text-[9px] font-mono bg-brand-100 px-1 rounded mr-1">DỊCH</span>}
+                    {lm && lm.sender.id !== 'me' && <span className="text-[9px] font-mono bg-brand-100 px-1 rounded mr-1">{ui.translatedTag}</span>}
                     {snippet}
                   </p>
                   {room.unread > 0 && !active && (
@@ -125,20 +127,20 @@ export default function LeftSidebar({ rooms, activeRoomId, onSelectRoom, message
         <button
           onClick={() => onModal({ type: 'profile', id: 'me' })}
           className="flex items-center gap-3 min-w-0 flex-1 text-left rounded-lg p-1 -m-1 hover:bg-white transition"
-          title="Xem và sửa hồ sơ"
+          title={ui.profileTooltip}
         >
           <Avatar src={user.avatar} name={user.name} size={40} />
           <div className="min-w-0">
             <div className="text-sm font-bold text-slate-800 truncate">{user.name}</div>
             <div className="text-[11px] font-medium text-emerald-600 truncate">
-              {role === 'admin' ? 'Quản trị viên' : 'Thành viên'} · Dịch: <b>{settings.lang}</b>
+              {role === 'admin' ? ui.roleAdmin : ui.roleMember} · {ui.translateLabel}: <b>{settings.lang}</b>
             </div>
           </div>
         </button>
-        <button onClick={() => onModal({ type: 'settings' })} title="Cài đặt" className="w-8 h-8 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-white transition">
+        <button onClick={() => onModal({ type: 'settings' })} title={ui.settingsTooltip} className="w-8 h-8 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-white transition">
           <i className="fa-solid fa-gear"></i>
         </button>
-        <button onClick={onLogout} title="Đăng xuất" className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-500 hover:bg-white transition">
+        <button onClick={onLogout} title={ui.logoutTooltip} className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-500 hover:bg-white transition">
           <i className="fa-solid fa-right-from-bracket"></i>
         </button>
       </div>

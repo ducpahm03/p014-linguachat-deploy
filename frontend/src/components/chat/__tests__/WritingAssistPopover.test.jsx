@@ -282,4 +282,22 @@ describe('WritingAssistPopover & ChatArea Integration (T011 — US1, US2, FR-004
     expect(await screen.findByText(/Ngân sách AI đã đạt giới hạn/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Thử lại/i })).toBeInTheDocument();
   });
+
+  it('shows zero-cost pre-send clarity hint after 1s debounce on ambiguous/code-switched draft and opens Popover on click', async () => {
+    renderChatArea();
+    const input = screen.getByPlaceholderText(/Nhập tin nhắn/i);
+    fireEvent.change(input, { target: { value: 'Please check the bank today' } });
+
+    // No API call should be made while typing
+    expect(api.writingAssist).not.toHaveBeenCalled();
+
+    // After 1s debounce, hint banner appears
+    const openBtn = await screen.findByRole('button', { name: /Mở Chuốt câu/i }, { timeout: 2000 });
+    expect(openBtn).toBeInTheDocument();
+    expect(api.writingAssist).not.toHaveBeenCalled();
+
+    // Clicking "Mở Chuốt câu" opens the WritingAssistPopover
+    fireEvent.click(openBtn);
+    expect(screen.getByRole('dialog', { name: /Trợ lý soạn thảo/i })).toBeInTheDocument();
+  });
 });

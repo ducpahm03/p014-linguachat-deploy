@@ -297,11 +297,11 @@ export const api = {
     });
   },
 
-  // Glossary (Admin): GET, POST, PATCH, DELETE /admin/glossary
+  // Glossary: GET /glossary (read-only for all members), POST/PATCH/DELETE /admin/glossary (Admin)
   glossary: {
     list: async () => {
       if (CONFIG.USE_MOCK) return [];
-      return http('/admin/glossary', 'GET');
+      return http('/glossary', 'GET');
     },
     add: async (term) => {
       if (CONFIG.USE_MOCK) return mock(() => ({ id: 'gloss-' + Date.now() }), 200);

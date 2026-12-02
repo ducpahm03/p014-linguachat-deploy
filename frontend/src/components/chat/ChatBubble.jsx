@@ -1,6 +1,7 @@
 import { useState, useContext } from 'react';
 import { AppCtx } from '../../contexts/AppContext';
 import { Avatar, Tag } from '../ui/Common';
+import { getUiStrings } from '../../lib/i18n';
 
 const LANG_LABELS = {
   VI: 'Tiếng Việt',
@@ -11,6 +12,16 @@ const LANG_LABELS = {
   DE: 'Tiếng Đức',
   UND: 'Gốc',
 };
+
+const CLARIFY_LABELS = {
+  MULTI_MEANING: 'Câu này có thể hiểu theo nhiều nghĩa — chọn ý đúng:',
+  AMBIGUOUS: 'Câu này hơi mơ hồ — vui lòng làm rõ ý:',
+};
+
+function formatClarifyTitle(raw) {
+  if (!raw) return 'Vui lòng làm rõ ý của câu này:';
+  return CLARIFY_LABELS[String(raw).toUpperCase()] || raw;
+}
 
 function getSourceBadge(msg) {
   if (msg.failed) {
@@ -102,6 +113,7 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
   if (msg.gif) return <GifBubble msg={msg} isMe={isMe} />;
 
   const userLang = (ctx.me?.lang || msg.lang || 'EN').toUpperCase();
+  const ui = getUiStrings(userLang);
   const origLang = (msg.originalLang || 'VI').toUpperCase();
   const tr = msg.translations && Object.keys(msg.translations).length > 0 ? msg.translations : null;
 
@@ -129,9 +141,9 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
   const badge = getSourceBadge(msg);
   const top = mode === 'both' && swapped
     ? [tText || msg.originalText, tLang, badge.label]
-    : [msg.originalText, origLang, 'NGUYÊN BẢN'];
+    : [msg.originalText, origLang, ui.originalBadge];
   const bot = mode === 'both' && swapped
-    ? [msg.originalText, origLang, 'NGUYÊN BẢN']
+    ? [msg.originalText, origLang, ui.originalBadge]
     : [tText, tLang, badge.label];
 
   const copy = () =>
@@ -176,7 +188,7 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
       <div className={`max-w-[88%] md:max-w-[75%] flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
         {pinned && (
           <div className="text-[11px] text-brand-600 font-bold mb-1 flex items-center gap-1 bg-brand-50 px-2 py-0.5 rounded-full border border-brand-200">
-            <i className="fa-solid fa-thumbtack"></i> Đã ghim
+            <i className="fa-solid fa-thumbtack"></i> {ui.pinnedTag}
           </div>
         )}
         <div className="flex items-center gap-2 mb-1.5 px-1 flex-wrap">
@@ -188,7 +200,7 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
           </button>
           <span className="text-xs text-slate-400">{msg.time}</span>
           <span className="text-[10px] bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-mono uppercase">
-            {LANG_LABELS[origLang] || origLang}
+            {ui.langNames?.[origLang] || LANG_LABELS[origLang] || origLang}
           </span>
           <Tag id={msg.thread} />
         </div>
@@ -201,21 +213,21 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
             <button
               onClick={() => onReply(msg)}
               className="w-8 h-8 text-slate-400 hover:text-brand-600 hover:bg-brand-50 rounded"
-              title="Trả lời"
+              title={ui.replyTooltip}
             >
               <i className="fa-solid fa-reply"></i>
             </button>
             <button
               onClick={copy}
               className="w-8 h-8 text-slate-400 hover:text-brand-600 hover:bg-brand-50 rounded"
-              title="Sao chép"
+              title={ui.copyTooltip}
             >
               {copied ? <i className="fa-solid fa-check text-emerald-500"></i> : <i className="fa-regular fa-copy"></i>}
             </button>
             <button
               onClick={() => setPinned(!pinned)}
               className={`w-8 h-8 rounded ${pinned ? 'text-brand-600 bg-brand-50' : 'text-slate-400 hover:text-brand-600 hover:bg-brand-50'}`}
-              title="Ghim"
+              title={ui.pinTooltip}
             >
               <i className="fa-solid fa-thumbtack"></i>
             </button>
@@ -334,46 +346,6 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
                   </div>
                 )}
 
-                {/* Clarification Chip + custom input (US3-1) */}
-                {msg.clarify && (
-                  <div className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-2.5 space-y-2">
-                    <p className="text-xs text-amber-800 font-medium">
-                      <i className="fa-solid fa-circle-question mr-1.5"></i>
-                      {msg.clarify.q || msg.clarify.question}
-                    </p>
-                    <div className="flex gap-2 flex-wrap">
-                      {msg.clarify.options.map((o) => (
-                        <button
-                          key={o}
-                          type="button"
-                          onClick={() => onClarify(msg.id, o)}
-                          className="text-xs bg-white border border-amber-300 text-amber-800 px-2.5 py-1 rounded-full hover:bg-amber-100"
-                        >
-                          {o}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex gap-1.5">
-                      <input
-                        value={clarifyInput}
-                        maxLength={1000}
-                        onChange={(e) => setClarifyInput(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && submitCustomClarify()}
-                        placeholder="Hoặc nhập câu trả lời làm rõ..."
-                        className="flex-1 text-xs bg-white border border-amber-300 rounded px-2 py-1 focus:outline-none focus:border-amber-500"
-                      />
-                      <button
-                        type="button"
-                        disabled={!clarifyInput.trim()}
-                        onClick={submitCustomClarify}
-                        className="text-xs bg-amber-600 disabled:opacity-50 text-white px-2.5 py-1 rounded font-semibold"
-                      >
-                        Xác nhận
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 {/* Inline Feedback Form (POST /feedbacks) */}
                 {showFeedback && (
                   <div className="mt-3 bg-white border border-brand-200 rounded-lg p-2.5 space-y-2 text-xs">
@@ -433,6 +405,48 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
               </div>
             )}
 
+            {/* Clarification Chip + custom input (hiển thị cho cả người gửi lẫn người nhận) */}
+            {msg.clarify && (
+              <div className="px-3.5 py-2.5 bg-amber-50/90 border-t border-amber-200/80 space-y-2">
+                <p className="text-xs text-amber-900 font-medium">
+                  <i className="fa-solid fa-circle-question mr-1.5 text-amber-600"></i>
+                  {formatClarifyTitle(msg.clarify.q || msg.clarify.question)}
+                </p>
+                {Array.isArray(msg.clarify.options) && msg.clarify.options.length > 0 && (
+                  <div className="flex gap-1.5 flex-wrap">
+                    {msg.clarify.options.map((o) => (
+                      <button
+                        key={o}
+                        type="button"
+                        onClick={() => onClarify(msg.id, o)}
+                        className="text-xs bg-white border border-amber-300 text-amber-900 px-2.5 py-1 rounded-full hover:bg-amber-100 transition"
+                      >
+                        {o}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-1.5">
+                  <input
+                    value={clarifyInput}
+                    maxLength={1000}
+                    onChange={(e) => setClarifyInput(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && submitCustomClarify()}
+                    placeholder="Hoặc nhập câu trả lời làm rõ..."
+                    className="flex-1 text-xs bg-white border border-amber-300 rounded px-2 py-1 focus:outline-none focus:border-amber-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={!clarifyInput.trim()}
+                    onClick={submitCustomClarify}
+                    className="text-xs bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-2.5 py-1 rounded font-semibold"
+                  >
+                    Xác nhận
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Footer actions */}
             {(tText || showTranslatedBlock) && (
               <div className="px-3 py-1.5 bg-slate-100/80 border-t border-slate-200/70 flex items-center justify-between gap-2 flex-wrap text-xs">
@@ -441,14 +455,15 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
                   onClick={() => setSwapped(!swapped)}
                   disabled={!tText}
                   aria-pressed={swapped}
+                  aria-label="Toggle Gốc ↔ Dịch"
                   className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-brand-600 px-2 py-1 rounded hover:bg-white disabled:opacity-40"
-                  title="Hoán đổi Gốc và Dịch"
+                  title={ui.toggleOrigTrans}
                 >
-                  <i className="fa-solid fa-arrows-up-down"></i> Toggle Gốc ↔ Dịch
+                  <i className="fa-solid fa-arrows-up-down"></i> {ui.toggleOrigTrans}
                 </button>
 
                 {tText && onRate && (
-                  <div className="flex items-center gap-0.5" title="Đánh giá bản dịch (1–5 sao)">
+                  <div className="flex items-center gap-0.5" title={ui.rateTooltip}>
                     {[1, 2, 3, 4, 5].map((s) => (
                       <button
                         key={s}
@@ -471,9 +486,9 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
                       type="button"
                       onClick={() => setShowFeedback(!showFeedback)}
                       className="flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-900 px-2 py-1 rounded hover:bg-white"
-                      title="Gửi góp ý thuật ngữ cho Admin"
+                      title={ui.feedbackTitle}
                     >
-                      <i className="fa-regular fa-flag"></i> Góp ý
+                      <i className="fa-regular fa-flag"></i> {ui.feedbackBtn}
                     </button>
                   )}
                   <button
@@ -482,7 +497,7 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
                     disabled={!tText}
                     className="flex items-center gap-1 text-[11px] font-semibold text-brand-600 hover:text-brand-800 px-2 py-1 rounded hover:bg-white disabled:opacity-40"
                   >
-                    <i className="fa-solid fa-pen"></i> Hiệu đính
+                    <i className="fa-solid fa-pen"></i> {ui.editBtn}
                   </button>
                 </div>
               </div>
