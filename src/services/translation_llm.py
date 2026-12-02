@@ -13,6 +13,7 @@ import logging
 import math
 import re
 from typing import Any
+from weakref import WeakKeyDictionary
 
 import httpx
 
@@ -28,6 +29,7 @@ MODEL_PRICING_PER_1K: dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.00015, 0.00060),
     "gemini-3.8-flash": (0.00015, 0.00060),
     "gemini-3.5-flash-lite": (0.00008, 0.00030),
+    "gemini-3.1-flash-lite": (0.00008, 0.00030),
     "claude-3-5-haiku-20241022": (0.00080, 0.00400),
 }
 
@@ -60,6 +62,18 @@ def build_translation_prompt(
     return "\n\n".join(sections)
 
 
+_LOOP_HTTP_CLIENTS: WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = WeakKeyDictionary()
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    loop = asyncio.get_running_loop()
+    client = _LOOP_HTTP_CLIENTS.get(loop)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(limits=httpx.Limits(max_connections=100, max_keepalive_connections=50))
+        _LOOP_HTTP_CLIENTS[loop] = client
+    return client
+
+
 async def _call_gemini_raw(prompt: str, timeout_sec: float, json_mode: bool = False) -> tuple[str, int, int, float, str]:
     settings = get_settings()
     if not settings.gemini_api_key:
@@ -71,30 +85,25 @@ async def _call_gemini_raw(prompt: str, timeout_sec: float, json_mode: bool = Fa
     for model_name in candidates:
         if not model_name:
             continue
-        if settings.gemini_api_key.startswith("AQ."):
-            url = (
-                f"https://aiplatform.googleapis.com/v1/publishers/google/models/"
-                f"{model_name}:generateContent"
-            )
-            req_headers = {"x-goog-api-key": settings.gemini_api_key}
-        else:
-            url = (
-                f"https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{model_name}:generateContent"
-            )
-            req_headers = {"x-goog-api-key": settings.gemini_api_key}
         gen_cfg: dict[str, Any] = {"temperature": 0.15}
         if json_mode:
             gen_cfg["responseMimeType"] = "application/json"
-        if any(ver in model_name for ver in ("2.5", "3.7", "3.8")):
+        if any(ver in model_name for ver in ("2.5", "3.1", "3.7", "3.8")) and not model_name.startswith("gemini-3.5-flash-lite"):
             gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
 
-        try:
-            async with httpx.AsyncClient(timeout=timeout_sec) as client:
+        req_headers = {"x-goog-api-key": settings.gemini_api_key}
+        urls = [f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"]
+        if settings.gemini_api_key.startswith("AQ."):
+            urls.append(f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_name}:generateContent")
+
+        client = _get_http_client()
+        for url in urls:
+            try:
                 resp = await client.post(
                     url,
                     headers=req_headers,
                     json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen_cfg},
+                    timeout=timeout_sec,
                 )
                 resp.raise_for_status()
                 data = resp.json()
@@ -107,9 +116,9 @@ async def _call_gemini_raw(prompt: str, timeout_sec: float, json_mode: bool = Fa
                 out_tok = int(usage.get("candidatesTokenCount") or max(1, len(out) // 4))
                 cost = estimate_cost_usd(model_name, in_tok, out_tok)
                 return out, in_tok, out_tok, cost, model_name
-        except Exception as exc:
-            last_err = exc
-            logger.debug("Gemini candidate %s failed: %s", model_name, exc)
+            except Exception as exc:
+                last_err = exc
+                logger.debug("Gemini candidate %s (%s) failed: %s", model_name, url.split("/")[2], exc)
 
     raise last_err or RuntimeError("All Gemini models failed")
 
@@ -285,6 +294,7 @@ async def call_post_analysis_llm(
         '    "evidence_quote": exact verbatim substring from the message supporting this state\n'
         "  }\n"
         "}\n\n"
+        "Rule: if clarification.detected is true because key referent details (which item/option/time) are missing or ambiguous, keep tracked_state.detected = false.\n\n"
         f"Recent messages: {json.dumps(recent_messages[-6:], ensure_ascii=False)}\n"
         f"Open threads: {json.dumps(open_threads[:10], ensure_ascii=False)}\n"
         f"Active tracked states: {json.dumps(active_states[:10], ensure_ascii=False, default=str)}\n"
