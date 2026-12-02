@@ -85,24 +85,44 @@ async function main() {
     });
   }
 
-  // 4. Seed sample automotive glossary entry (chassis -> khung gầm)
-  const existingGlossary = await prisma.glossaryEntry.findFirst({
-    where: { domain: GlossaryDomain.AUTOMOTIVE, definition: 'Khung gầm xe ô tô' },
-  });
-  if (!existingGlossary) {
-    await prisma.glossaryEntry.create({
-      data: {
-        domain: GlossaryDomain.AUTOMOTIVE,
-        definition: 'Khung gầm xe ô tô',
-        created_by: admin.id,
-        terms: {
-          create: [
-            { lang: 'en', term: 'chassis', is_preferred: true },
-            { lang: 'vi', term: 'khung gầm', is_preferred: true },
-          ],
-        },
-      },
+  // 4. Seed enterprise glossary entries (Automotive, Real Estate, General)
+  const sampleGlossary: Array<{
+    domain: GlossaryDomain;
+    definition: string;
+    vi: string;
+    en: string;
+  }> = [
+    { domain: GlossaryDomain.AUTOMOTIVE, definition: 'Khung gầm xe ô tô', vi: 'khung gầm', en: 'chassis' },
+    { domain: GlossaryDomain.AUTOMOTIVE, definition: 'Mô-đun pin xe điện', vi: 'mô-đun pin xe điện', en: 'EV battery module' },
+    { domain: GlossaryDomain.AUTOMOTIVE, definition: 'Bộ dây điện cao áp', vi: 'bộ dây điện cao áp', en: 'high-voltage wiring harness' },
+    { domain: GlossaryDomain.AUTOMOTIVE, definition: 'Lô xe xuất xưởng', vi: 'lô xe', en: 'vehicle shipment' },
+    { domain: GlossaryDomain.REAL_ESTATE, definition: 'Giấy chứng nhận quyền sở hữu nhà', vi: 'sổ hồng', en: 'pink book' },
+    { domain: GlossaryDomain.REAL_ESTATE, definition: 'Bàn giao mặt bằng/căn hộ phần thô', vi: 'bàn giao thô', en: 'bare-shell handover' },
+    { domain: GlossaryDomain.REAL_ESTATE, definition: 'Hợp đồng thuê mặt bằng kinh doanh', vi: 'hợp đồng thuê mặt bằng', en: 'lease contract' },
+    { domain: GlossaryDomain.GENERAL, definition: 'Thủ tục thông quan hải quan', vi: 'thông quan', en: 'customs clearance' },
+    { domain: GlossaryDomain.GENERAL, definition: 'Điểm đón khách tại sảnh/bến', vi: 'điểm đón khách', en: 'pickup point' },
+    { domain: GlossaryDomain.GENERAL, definition: 'Cam kết chất lượng dịch vụ SLA', vi: 'cam kết SLA', en: 'SLA commitment' },
+  ];
+
+  for (const item of sampleGlossary) {
+    const existing = await prisma.glossaryEntry.findFirst({
+      where: { domain: item.domain, definition: item.definition },
     });
+    if (!existing) {
+      await prisma.glossaryEntry.create({
+        data: {
+          domain: item.domain,
+          definition: item.definition,
+          created_by: admin.id,
+          terms: {
+            create: [
+              { lang: 'en', term: item.en, is_preferred: true },
+              { lang: 'vi', term: item.vi, is_preferred: true },
+            ],
+          },
+        },
+      });
+    }
   }
 
   console.log('✅ Seed completed: languages (vi, en, ja), 1 Admin, 2 Users, 4 AgentSettings, sample Glossary.');

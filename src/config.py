@@ -44,8 +44,8 @@ class Settings(BaseSettings):
     # LinguaChat Internal AI Bridge (NestJS <-> Python AI Service)
     internal_api_secret: str = ""
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.0-flash"
-    gemini_fallback_model: str = "gemini-2.0-flash-lite"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_model: str = "gemini-3.1-flash-lite"
     anthropic_api_key: str = ""
     default_translation_model: str = "gpt-4o-mini"
     llm_timeout_seconds: float = Field(default=1.5, ge=0.1, le=30.0)

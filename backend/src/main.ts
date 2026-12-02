@@ -10,7 +10,7 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
 
   app.setGlobalPrefix('api/v1', {
-    exclude: [{ path: 'internal/v1/*path', method: RequestMethod.ALL }],
+    exclude: [{ path: 'internal/v1/ai-post-analysis', method: RequestMethod.POST }, { path: 'internal/v1/(.*)', method: RequestMethod.ALL }],
   });
 
   app.useGlobalPipes(

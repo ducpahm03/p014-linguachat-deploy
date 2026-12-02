@@ -16,6 +16,13 @@ except ImportError:  # pragma: no cover
 async def lifespan(app: FastAPI):
     settings = get_settings()
     print(f"Starting {settings.app_name} in {settings.app_env} mode")
+    if settings.app_env != "test":
+        try:
+            from src.services.bridge_store import bridge_store
+            await bridge_store._get_redis()
+            await bridge_store._get_pg_pool()
+        except Exception:
+            pass
     yield
     print("Shutting down...")
 

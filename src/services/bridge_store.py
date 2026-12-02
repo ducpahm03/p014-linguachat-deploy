@@ -93,7 +93,7 @@ class BridgeStore:
         try:
             # Strip Prisma-style ?schema=public if present
             dsn = settings.database_url.split("?")[0]
-            self._pg_pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=5, timeout=2.0)
+            self._pg_pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=10, timeout=3.0, statement_cache_size=0)
             return self._pg_pool
         except Exception as exc:
             self._pg_failed_at = time.monotonic()

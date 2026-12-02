@@ -83,6 +83,7 @@ class TranslationState(TypedDict, total=False):
     detected_lang: str
     target_langs: list[str]
     glossary_by_lang: dict[str, list[dict[str, str]]]
+    hitl_overrides: dict[str, str]
     translations: list[UnifiedTranslationItem]
     failed_langs: list[str]
     start_time: float
@@ -141,19 +142,30 @@ def build_translation_graph(
         detected = state["detected_lang"]
         targets = state.get("target_langs", [])
         glossary_by_lang: dict[str, list[dict[str, str]]] = {}
+        hitl_overrides: dict[str, str] = {}
 
-        async def _fetch(tgt: str) -> tuple[str, list[dict[str, str]]]:
+        async def _fetch(tgt: str) -> tuple[str, str | None, list[dict[str, str]]]:
+            hitl_text = await bridge_store.get_hitl_override(
+                conversation_id=event.room_id,
+                source_lang=detected,
+                target_lang=tgt,
+                original_text=event.raw_content,
+            )
+            if hitl_text:
+                return tgt, hitl_text, []
             terms = await bridge_store.retrieve_glossary_terms(
                 text=event.raw_content,
                 source_lang=detected,
                 target_lang=tgt,
             )
-            return tgt, terms
+            return tgt, None, terms
 
         pairs = await asyncio.gather(*(_fetch(t) for t in targets))
-        for tgt, terms in pairs:
+        for tgt, hitl_text, terms in pairs:
+            if hitl_text:
+                hitl_overrides[tgt] = hitl_text
             glossary_by_lang[tgt] = terms
-        return {"glossary_by_lang": glossary_by_lang}
+        return {"glossary_by_lang": glossary_by_lang, "hitl_overrides": hitl_overrides}
 
     async def translate_node(state: TranslationState) -> dict[str, Any]:
         event = state["event"]
@@ -162,16 +174,19 @@ def build_translation_graph(
         pii_map = state.get("pii_map", {})
         targets = state.get("target_langs", [])
         glossary_by_lang = state.get("glossary_by_lang", {})
+        hitl_overrides = state.get("hitl_overrides", {})
 
         async def _translate_one(tgt: str) -> tuple[UnifiedTranslationItem | None, str | None]:
             t0 = time.perf_counter()
             # 1. Check HITL Redis override first (< 10ms)
-            hitl_text = await bridge_store.get_hitl_override(
-                conversation_id=event.room_id,
-                source_lang=detected,
-                target_lang=tgt,
-                original_text=event.raw_content,
-            )
+            hitl_text = hitl_overrides.get(tgt)
+            if hitl_text is None and tgt not in hitl_overrides:
+                hitl_text = await bridge_store.get_hitl_override(
+                    conversation_id=event.room_id,
+                    source_lang=detected,
+                    target_lang=tgt,
+                    original_text=event.raw_content,
+                )
             if hitl_text:
                 return (
                     UnifiedTranslationItem(
