@@ -45,7 +45,7 @@ export default function RightSidebar({ glossary, setGlossary, role, toast, aiOn 
 
   const filteredGlossary = glossary.filter((g) => domainFilter === 'ALL' || g.domain === domainFilter);
 
-  const tabs = [['gloss', 'Thuật ngữ'], ['state', 'Trạng thái'], ['stats', 'Chỉ số']];
+  const tabs = [['gloss', 'Từ điển'], ['state', 'Trạng thái'], ['stats', 'Thống kê']];
   const stat = (l, v) => (
     <div className="bg-white border border-slate-200 rounded-xl p-3">
       <div className="text-lg font-bold text-slate-800">{v}</div>
@@ -62,10 +62,10 @@ export default function RightSidebar({ glossary, setGlossary, role, toast, aiOn 
         className="h-16 flex items-center px-5 gap-2 font-bold text-sm shrink-0"
         style={{ backgroundColor: 'var(--bg-sidebar)', borderBottom: '1px solid var(--border-main)', color: 'var(--text-primary)' }}
       >
-        <i className="fa-solid fa-robot text-brand-600"></i> Trợ lý Dịch thuật
+        <i className="fa-solid fa-wand-magic-sparkles text-blue-600"></i> Hỗ trợ dịch thuật
         <span className="ml-auto flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
           <span className={`w-2 h-2 rounded-full ${aiOn ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
-          {aiOn ? 'GPT-4o' : 'AI tắt'}
+          {aiOn ? 'Đang bật' : 'Đang tắt'}
         </span>
       </div>
 
@@ -90,19 +90,19 @@ export default function RightSidebar({ glossary, setGlossary, role, toast, aiOn 
           <>
             {admin ? (
               <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                <div className="text-xs font-semibold text-slate-600">Thêm thuật ngữ (Admin)</div>
+                <div className="text-xs font-semibold text-slate-600">Thêm từ mới vào từ điển</div>
                 <select
                   value={domain}
                   onChange={(e) => setDomain(e.target.value)}
                   className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5"
                 >
-                  <option value="AUTOMOTIVE">Ô tô (AUTOMOTIVE)</option>
-                  <option value="REAL_ESTATE">Bất động sản (REAL_ESTATE)</option>
-                  <option value="GENERAL">Chung (GENERAL)</option>
+                  <option value="AUTOMOTIVE">Ô tô</option>
+                  <option value="REAL_ESTATE">Bất động sản</option>
+                  <option value="GENERAL">Chung</option>
                 </select>
-                <input value={en} onChange={e => setEn(e.target.value)} placeholder="Thuật ngữ gốc (EN)" className="w-full text-sm border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500" />
-                <input value={vi} onChange={e => setVi(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()} placeholder="Bản dịch (VI)" className="w-full text-sm border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500" />
-                <button onClick={add} className="w-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold py-1.5 rounded-lg">Thêm vào từ điển</button>
+                <input value={en} onChange={e => setEn(e.target.value)} placeholder="Từ tiếng Anh" className="w-full text-sm border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-blue-500" />
+                <input value={vi} onChange={e => setVi(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()} placeholder="Nghĩa tiếng Việt" className="w-full text-sm border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-blue-500" />
+                <button onClick={add} className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-1.5 rounded-lg">Thêm vào từ điển</button>
               </div>
             ) : (
               <div className="text-xs text-slate-500 bg-white border border-dashed border-slate-300 rounded-xl p-3">

@@ -142,7 +142,10 @@ export class AiBridgeClient {
   }
 
   async writingAssist(event: InternalWritingAssistRequest): Promise<InternalWritingAssistResponse> {
-    const { data } = await this.http.post<InternalWritingAssistResponse>('/writing-assist', event);
+    const writingTimeoutMs = Number(this.configService.get<string>('AI_WRITING_TIMEOUT_MS', '10000'));
+    const { data } = await this.http.post<InternalWritingAssistResponse>('/writing-assist', event, {
+      timeout: Number.isFinite(writingTimeoutMs) && writingTimeoutMs > 0 ? writingTimeoutMs : 10000,
+    });
     return data;
   }
 }

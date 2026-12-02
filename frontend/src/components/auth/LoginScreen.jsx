@@ -1,15 +1,31 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { api, CONFIG } from '../../services/api';
+import {
+  Eye,
+  EyeOff,
+  Loader2,
+  ArrowLeft,
+  CheckCircle2,
+  AlertCircle,
+  KeyRound,
+} from 'lucide-react';
+import { api, CONFIG } from '@/services/api';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
-const SEEDED_DEMO_ACCOUNTS = [
-  { role: 'admin', label: 'Quản trị viên', email: 'admin@linguachat.local', password: 'Admin@1234' },
-  { role: 'user', label: 'Thành viên (VN)', email: 'user_vi@linguachat.local', password: 'User@1234' },
+const REGISTER_LANGS = [
+  { code: 'vi', label: 'Tiếng Việt (VI)' },
+  { code: 'en', label: 'English (EN)' },
+  { code: 'ja', label: '日本語 (JA)' },
 ];
 
-export default function LoginScreen({ onLogin }) {
-  const [tab, setTab] = useState('login'); // 'login' | 'forgot' | 'reset'
+export default function LoginScreen({ onLogin, initialTab = 'login', onBackHome }) {
+  const [tab, setTab] = useState(initialTab); // 'login' | 'register' | 'forgot' | 'reset'
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [preferredLang, setPreferredLang] = useState('vi');
   const [otp, setOtp] = useState('');
   const [newPw, setNewPw] = useState('');
   const [show, setShow] = useState(false);
@@ -18,6 +34,12 @@ export default function LoginScreen({ onLogin }) {
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
   const googleBtnRef = useRef(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+    setErr('');
+    setInfo('');
+  }, [initialTab]);
 
   const handleGoogleCredential = useCallback(
     (response) => {
@@ -51,7 +73,7 @@ export default function LoginScreen({ onLogin }) {
       gsi.renderButton(googleBtnRef.current, {
         theme: 'outline',
         size: 'large',
-        width: 340,
+        width: 360,
         text: 'continue_with',
         locale: 'vi',
       });
@@ -91,6 +113,28 @@ export default function LoginScreen({ onLogin }) {
       .catch((error) => {
         setLoading(false);
         setErr(error?.message || 'Email hoặc mật khẩu không đúng, hoặc không kết nối được máy chủ.');
+      });
+  };
+
+  const submitRegister = (e) => {
+    e.preventDefault();
+    if (!displayName.trim()) return setErr('Vui lòng nhập họ tên hiển thị.');
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErr('Email chưa đúng định dạng, ví dụ: ten@congty.vn');
+    if (pw.length < 8) return setErr('Mật khẩu phải có tối thiểu 8 ký tự.');
+    setErr('');
+    setInfo('');
+    setLoading(true);
+    api
+      .register({
+        email: email.trim().toLowerCase(),
+        password: pw,
+        display_name: displayName.trim(),
+        preferred_lang: preferredLang,
+      })
+      .then(({ token, user }) => onLogin(user, remember, token))
+      .catch((error) => {
+        setLoading(false);
+        setErr(error?.message || 'Đăng ký thất bại. Email có thể đã tồn tại.');
       });
   };
 
@@ -140,266 +184,382 @@ export default function LoginScreen({ onLogin }) {
       });
   };
 
-  const fill = (a) => {
-    setEmail(a.email);
-    setPw(a.password);
-    setErr('');
-    setInfo('');
-  };
-
-  const input =
-    'w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500';
-
   return (
-    <div className="h-screen w-screen flex bg-white">
-      {/* Left panel — branding */}
-      <div className="hidden lg:flex w-[46%] bg-gradient-to-br from-brand-800 via-brand-700 to-indigo-700 text-white flex-col justify-between p-12">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center font-bold">LC</div>
-          <span className="text-xl font-bold">LinguaChat</span>
+    <div className="min-h-screen h-screen w-screen overflow-y-auto bg-gradient-to-b from-blue-50/60 via-slate-50 to-slate-100 flex flex-col">
+      {/* Top bar with Back to Home & Brand */}
+      <header className="w-full max-w-5xl mx-auto px-6 h-16 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5">
+          <img src="/logo.svg" alt="LinguaChat" className="w-8 h-8 rounded-lg shadow-sm" />
+          <span className="font-bold text-lg tracking-tight text-slate-900">LinguaChat</span>
         </div>
-        <div>
-          <h2 className="text-3xl font-bold leading-snug mb-3">Mỗi người nói tiếng của mình, cả nhóm vẫn hiểu nhau.</h2>
-          <p className="text-brand-100 mb-8 max-w-md">
-            Dịch hai chiều ngay trong luồng chat, giữ đúng thuật ngữ ngành và ngữ cảnh cuộc trò chuyện.
-          </p>
-          <div className="bg-white/10 border border-white/20 rounded-2xl p-4 max-w-sm space-y-2.5 text-sm">
-            <div>
-              <div className="text-[11px] text-brand-100 mb-0.5">Tanaka Ken · 🇯🇵</div>
-              ブレーキパッドは同じコンテナです。
-            </div>
-            <div className="border-t border-white/20 pt-2.5">
-              <div className="text-[11px] text-amber-300 mb-0.5">
-                <i className="fa-solid fa-star mr-1"></i>Dịch tự động · VI
+        {onBackHome && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onBackHome}
+            className="text-slate-600 hover:text-blue-600"
+          >
+            <ArrowLeft className="w-4 h-4 mr-1" />
+            Về trang chủ
+          </Button>
+        )}
+      </header>
+
+      {/* Centered Auth Container */}
+      <main className="flex-1 flex items-center justify-center px-4 py-8">
+        <div className="w-full max-w-md space-y-4">
+          {/* Primary Auth Card (Email Login / Register / Forgot / Reset) */}
+          <Card className="border-slate-200/90 shadow-lg bg-white">
+            <CardHeader className="space-y-3 pb-4">
+              {(tab === 'login' || tab === 'register') && (
+                <div role="tablist" className="grid grid-cols-2 p-1 rounded-lg bg-slate-100 border border-slate-200/70">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === 'login'}
+                    onClick={() => switchTab('login')}
+                    className={`py-2 text-xs font-semibold rounded-md transition ${
+                      tab === 'login'
+                        ? 'bg-white text-blue-600 shadow-sm'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Đăng nhập
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === 'register'}
+                    onClick={() => switchTab('register')}
+                    className={`py-2 text-xs font-semibold rounded-md transition ${
+                      tab === 'register'
+                        ? 'bg-white text-blue-600 shadow-sm'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Đăng ký
+                  </button>
+                </div>
+              )}
+
+              <div className="text-center pt-1">
+                <CardTitle className="text-2xl text-slate-900">
+                  {tab === 'login' && 'Đăng nhập'}
+                  {tab === 'register' && 'Đăng ký'}
+                  {tab === 'forgot' && 'Quên mật khẩu'}
+                  {tab === 'reset' && 'Đặt lại mật khẩu'}
+                </CardTitle>
+                <CardDescription className="mt-1.5">
+                  {tab === 'login' && 'Nhập email và mật khẩu để truy cập không gian làm việc của bạn.'}
+                  {tab === 'register' && 'Đăng ký nhanh với email và ngôn ngữ ưu tiên của bạn.'}
+                  {tab === 'forgot' && 'Nhập email đã đăng ký để nhận mã OTP 6 chữ số.'}
+                  {tab === 'reset' && `Nhập mã OTP 6 chữ số đã gửi về ${email} và mật khẩu mới.`}
+                </CardDescription>
               </div>
-              Má phanh nằm cùng một container.
-            </div>
-          </div>
-        </div>
-        <ul className="text-sm text-brand-100 space-y-1.5">
-          <li>
-            <i className="fa-solid fa-shield-halved w-5"></i>Dịch trong phiên của bạn, không lưu nội dung nhạy cảm
-          </li>
-          <li>
-            <i className="fa-solid fa-book w-5"></i>Từ điển thuật ngữ do quản trị viên quản lý
-          </li>
-        </ul>
-      </div>
+            </CardHeader>
 
-      {/* Right panel — form */}
-      <div className="flex-1 flex items-center justify-center p-6 overflow-y-auto">
-        <div className="w-full max-w-sm">
-          <div className="lg:hidden flex items-center gap-2 mb-6">
-            <div className="w-8 h-8 rounded-lg bg-brand-600 text-white flex items-center justify-center font-bold">LC</div>
-            <span className="font-bold text-lg">LinguaChat</span>
-          </div>
+            <CardContent className="space-y-4">
+              {info && (
+                <div className="flex items-start gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>{info}</span>
+                </div>
+              )}
 
-          {info && (
-            <div className="mb-4 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
-              <i className="fa-solid fa-circle-check mr-1.5"></i>
-              {info}
-            </div>
-          )}
+              {err && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3"
+                >
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <span>{err}</span>
+                </div>
+              )}
 
-          {err && (
-            <div role="alert" className="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
-              <i className="fa-solid fa-circle-exclamation mr-1.5"></i>
-              {err}
-            </div>
-          )}
+              {/* LOGIN FORM (Email + Password) */}
+              {tab === 'login' && (
+                <form onSubmit={submitLogin} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="email">Email</Label>
+                    <Input
+                      id="email"
+                      type="email"
+                      autoComplete="username"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="ten@congty.vn"
+                    />
+                  </div>
 
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="pw">Mật khẩu</Label>
+                      <button
+                        type="button"
+                        onClick={() => switchTab('forgot')}
+                        className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                      >
+                        Quên mật khẩu?
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id="pw"
+                        type={show ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        value={pw}
+                        onChange={(e) => setPw(e.target.value)}
+                        placeholder="Nhập mật khẩu"
+                        className="pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShow(!show)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        title={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      >
+                        {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(e) => setRemember(e.target.checked)}
+                      className="rounded border-slate-300 accent-blue-600"
+                    />
+                    Ghi nhớ đăng nhập trên thiết bị này
+                  </label>
+
+                  <Button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Đang đăng nhập...
+                      </>
+                    ) : (
+                      'Đăng nhập'
+                    )}
+                  </Button>
+                </form>
+              )}
+
+              {/* REGISTER FORM */}
+              {tab === 'register' && (
+                <form onSubmit={submitRegister} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-name">Họ và tên hiển thị</Label>
+                    <Input
+                      id="reg-name"
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Nguyễn Văn An"
+                      autoFocus
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-email">Email</Label>
+                    <Input
+                      id="reg-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="ten@congty.vn"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-pw">Mật khẩu (tối thiểu 8 ký tự)</Label>
+                    <div className="relative">
+                      <Input
+                        id="reg-pw"
+                        type={show ? 'text' : 'password'}
+                        value={pw}
+                        onChange={(e) => setPw(e.target.value)}
+                        placeholder="Nhập mật khẩu"
+                        className="pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShow(!show)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        title={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      >
+                        {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Ngôn ngữ ưu tiên</Label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {REGISTER_LANGS.map((l) => (
+                        <button
+                          key={l.code}
+                          type="button"
+                          onClick={() => setPreferredLang(l.code)}
+                          className={`py-2 px-2 rounded-lg text-xs font-semibold border transition ${
+                            preferredLang === l.code
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {l.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <Button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Đang tạo tài khoản...
+                      </>
+                    ) : (
+                      'Đăng ký'
+                    )}
+                  </Button>
+                </form>
+              )}
+
+              {/* FORGOT PASSWORD FORM */}
+              {tab === 'forgot' && (
+                <form onSubmit={submitForgot} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="forgot-email">Email</Label>
+                    <Input
+                      id="forgot-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="ten@congty.vn"
+                      autoFocus
+                    />
+                  </div>
+
+                  <Button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Đang gửi OTP...
+                      </>
+                    ) : (
+                      'Gửi mã OTP'
+                    )}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => switchTab('login')}
+                    className="w-full text-slate-600"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    Quay lại đăng nhập
+                  </Button>
+                </form>
+              )}
+
+              {/* RESET PASSWORD FORM */}
+              {tab === 'reset' && (
+                <form onSubmit={submitReset} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reset-otp">Mã OTP (6 chữ số)</Label>
+                    <Input
+                      id="reset-otp"
+                      type="text"
+                      maxLength={6}
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value)}
+                      placeholder="123456"
+                      className="tracking-[0.35em] font-mono text-center text-base"
+                      autoFocus
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reset-pw">Mật khẩu mới (tối thiểu 8 ký tự)</Label>
+                    <Input
+                      id="reset-pw"
+                      type="password"
+                      value={newPw}
+                      onChange={(e) => setNewPw(e.target.value)}
+                      placeholder="Nhập mật khẩu mới"
+                    />
+                  </div>
+
+                  <Button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Đang xác nhận...
+                      </>
+                    ) : (
+                      <>
+                        <KeyRound className="w-4 h-4" />
+                        Xác nhận đặt lại mật khẩu
+                      </>
+                    )}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => switchTab('forgot')}
+                    className="w-full text-slate-600"
+                  >
+                    Gửi lại OTP
+                  </Button>
+                </form>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Separate Google Sign-In Card (decoupled from Email login) */}
           {tab === 'login' && (
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900">Tham gia LinguaChat</h1>
-              <p className="text-sm text-slate-500 mt-1 mb-5">
-                Người dùng mới đăng nhập bằng Google và chọn ngôn ngữ ưu tiên ngay lần đầu.
-              </p>
-
-              {/* Primary Google Sign-In */}
-              <div className="mb-5">
+            <Card className="border-slate-200/90 shadow-sm bg-white">
+              <CardContent className="p-4 space-y-2.5">
+                <div className="text-center text-xs font-semibold text-slate-500">
+                  Hoặc tiếp tục nhanh bằng Google
+                </div>
                 {CONFIG?.GOOGLE_CLIENT_ID ? (
                   <div ref={googleBtnRef} data-testid="google-signin-container" className="flex justify-center" />
                 ) : (
-                  <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                    <i className="fa-brands fa-google mr-1.5"></i>
-                    Chưa cấu hình <code>VITE_GOOGLE_CLIENT_ID</code> — điền Client ID từ Google Cloud Console để bật nút đăng nhập Google.
+                  <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3 text-center">
+                    Tính năng đăng nhập bằng Google hiện chưa được kích hoạt.
                   </div>
                 )}
-              </div>
-
-              <div className="relative flex py-2 items-center mb-4">
-                <div className="flex-grow border-t border-slate-200"></div>
-                <span className="flex-shrink mx-3 text-[11px] font-semibold uppercase text-slate-400">
-                  Hoặc tài khoản nội bộ / Admin
-                </span>
-                <div className="flex-grow border-t border-slate-200"></div>
-              </div>
-
-              <form onSubmit={submitLogin}>
-                <label className="block text-sm font-medium text-slate-700 mb-1" htmlFor="email">
-                  Email
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  autoComplete="username"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="ten@congty.vn"
-                  className={input + ' mb-4'}
-                />
-
-                <div className="flex justify-between mb-1">
-                  <label className="text-sm font-medium text-slate-700" htmlFor="pw">
-                    Mật khẩu
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => switchTab('forgot')}
-                    className="text-xs text-brand-600 hover:underline"
-                  >
-                    Quên mật khẩu?
-                  </button>
-                </div>
-                <div className="relative mb-3">
-                  <input
-                    id="pw"
-                    type={show ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    value={pw}
-                    onChange={(e) => setPw(e.target.value)}
-                    placeholder="Nhập mật khẩu"
-                    className={input + ' pr-10'}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShow(!show)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                    title={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  >
-                    <i className={`fa-regular ${show ? 'fa-eye-slash' : 'fa-eye'}`}></i>
-                  </button>
-                </div>
-
-                <label className="flex items-center gap-2 text-sm text-slate-600 mb-4 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={remember}
-                    onChange={(e) => setRemember(e.target.checked)}
-                    className="accent-brand-600"
-                  />{' '}
-                  Ghi nhớ đăng nhập trên thiết bị này
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-brand-600 hover:bg-brand-700 disabled:opacity-70 text-white font-semibold py-2.5 rounded-lg transition flex items-center justify-center gap-2"
-                >
-                  {loading ? (
-                    <>
-                      <i className="fa-solid fa-circle-notch fa-spin"></i> Đang đăng nhập...
-                    </>
-                  ) : (
-                    'Đăng nhập bằng Email'
-                  )}
-                </button>
-
-                <div className="mt-6 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                  <div className="text-xs font-semibold text-slate-600 mb-2">Tài khoản seed mẫu (bấm để điền sẵn)</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {SEEDED_DEMO_ACCOUNTS.map((a) => (
-                      <button
-                        type="button"
-                        key={a.role}
-                        onClick={() => fill(a)}
-                        className="text-left bg-white border border-slate-200 hover:border-brand-400 rounded-lg p-2 transition"
-                      >
-                        <div className="text-xs font-bold text-slate-800">{a.label}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{a.email}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </form>
-            </div>
+              </CardContent>
+            </Card>
           )}
 
-          {tab === 'forgot' && (
-            <form onSubmit={submitForgot}>
-              <h1 className="text-2xl font-bold text-slate-900">Quên mật khẩu</h1>
-              <p className="text-sm text-slate-500 mt-1 mb-5">Nhập email đã đăng ký để nhận mã OTP 6 chữ số.</p>
-
-              <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="ten@congty.vn"
-                className={input + ' mb-4'}
-                autoFocus
-              />
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-brand-600 hover:bg-brand-700 disabled:opacity-70 text-white font-semibold py-2.5 rounded-lg transition mb-3"
-              >
-                {loading ? 'Đang gửi OTP...' : 'Gửi mã OTP'}
-              </button>
-              <button
-                type="button"
-                onClick={() => switchTab('login')}
-                className="w-full text-sm text-slate-600 hover:text-slate-900 py-1.5"
-              >
-                ← Quay lại đăng nhập
-              </button>
-            </form>
-          )}
-
-          {tab === 'reset' && (
-            <form onSubmit={submitReset}>
-              <h1 className="text-2xl font-bold text-slate-900">Đặt lại mật khẩu</h1>
-              <p className="text-sm text-slate-500 mt-1 mb-5">Nhập mã OTP 6 chữ số đã gửi về {email} và mật khẩu mới.</p>
-
-              <label className="block text-sm font-medium text-slate-700 mb-1">Mã OTP (6 chữ số)</label>
-              <input
-                type="text"
-                maxLength={6}
-                value={otp}
-                onChange={(e) => setOtp(e.target.value)}
-                placeholder="123456"
-                className={input + ' mb-3 tracking-widest font-mono'}
-                autoFocus
-              />
-
-              <label className="block text-sm font-medium text-slate-700 mb-1">Mật khẩu mới (tối thiểu 8 ký tự)</label>
-              <input
-                type="password"
-                value={newPw}
-                onChange={(e) => setNewPw(e.target.value)}
-                placeholder="Nhập mật khẩu mới"
-                className={input + ' mb-4'}
-              />
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-brand-600 hover:bg-brand-700 disabled:opacity-70 text-white font-semibold py-2.5 rounded-lg transition mb-3"
-              >
-                {loading ? 'Đang xác nhận...' : 'Xác nhận đặt lại mật khẩu'}
-              </button>
-              <button
-                type="button"
-                onClick={() => switchTab('forgot')}
-                className="w-full text-sm text-slate-600 hover:text-slate-900 py-1.5"
-              >
-                Gửi lại OTP
-              </button>
-            </form>
-          )}
+          <p className="text-center text-[11px] text-slate-400 pt-1">
+            © 2026 LinguaChat · An toàn tài khoản & bảo vệ thông tin cá nhân
+          </p>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

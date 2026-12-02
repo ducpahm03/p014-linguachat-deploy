@@ -34,6 +34,19 @@ logger = logging.getLogger("linguachat.writing_harness")
 
 _PII_TOKEN_RE = re.compile(r"<(?:CARD|CCCD|SECRET)_\d+>")
 _NUMBER_RE = re.compile(r"\b\d+(?:[.,:/-]\d+)*\b")
+_DIGIT_WORD_EQUIV: dict[str, tuple[str, ...]] = {
+    "0": ("zero",),
+    "1": ("one", "một"),
+    "2": ("two", "hai"),
+    "3": ("three", "ba"),
+    "4": ("four", "bốn"),
+    "5": ("five", "năm"),
+    "6": ("six", "sáu"),
+    "7": ("seven", "bảy"),
+    "8": ("eight", "tám"),
+    "9": ("nine", "chín"),
+    "10": ("ten", "mười"),
+}
 
 
 class WritingHarnessState(TypedDict, total=False):
@@ -98,9 +111,14 @@ def _verify_draft_output(
     # Gate 2b: Core numeric values (excluding digits inside PII placeholders) must survive
     text_without_tokens = _PII_TOKEN_RE.sub("", masked_text)
     corrected_without_tokens = _PII_TOKEN_RE.sub("", corrected)
+    corrected_lower = corrected_without_tokens.lower()
     for num in set(_NUMBER_RE.findall(text_without_tokens)):
-        if num not in corrected_without_tokens:
-            errors.append(f"Numeric value '{num}' from original draft was dropped or altered")
+        if num in corrected_without_tokens:
+            continue
+        equivs = _DIGIT_WORD_EQUIV.get(num, ())
+        if any(re.search(rf"\b{re.escape(w)}\b", corrected_lower) for w in equivs):
+            continue
+        errors.append(f"Numeric value '{num}' from original draft was dropped or altered")
 
     # Gate 3: Matched ACTIVE Glossary target terms must appear in corrected_text
     lower_masked = masked_text.lower()

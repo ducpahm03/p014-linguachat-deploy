@@ -165,12 +165,18 @@ export function CreateRoomModal({ onCreate, onClose }) {
   );
 }
 
-export function ManageMembersModal({ room, onAddMember, onRemoveMember, onClose }) {
+export function ManageMembersModal({ room, currentUserId, onAddMember, onRemoveMember, onClose }) {
   const [directory, setDirectory] = useState([]);
   const [userId, setUserId] = useState('');
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const memberList = Array.isArray(room.memberList) ? room.memberList : [];
+  const totalMembers = memberList.length || room.members || 0;
+  const isOwner = memberList.some((m) => m.id === currentUserId && m.role === 'OWNER') || room.created_by === currentUserId;
+  const existingIds = new Set(memberList.map((m) => m.id));
+  const addableUsers = directory.filter((u) => !existingIds.has(u.id));
 
   useEffect(() => {
     api
@@ -179,8 +185,8 @@ export function ManageMembersModal({ room, onAddMember, onRemoveMember, onClose 
       .catch(() => setDirectory([]));
   }, []);
 
-  const handleAction = async (action) => {
-    const trimmed = userId.trim();
+  const handleAction = async (action, overrideId) => {
+    const trimmed = (overrideId ?? userId).trim();
     if (!trimmed) return setErr('Vui lòng chọn hoặc nhập UUID thành viên.');
     setErr('');
     setOk('');
@@ -193,7 +199,7 @@ export function ManageMembersModal({ room, onAddMember, onRemoveMember, onClose 
         await onRemoveMember(room.id, trimmed);
         setOk('Đã xóa thành viên khỏi nhóm.');
       }
-      setUserId('');
+      if (!overrideId) setUserId('');
     } catch (error) {
       setErr(error?.message || 'Thao tác thất bại (chỉ OWNER mới có quyền).');
     } finally {
@@ -202,51 +208,117 @@ export function ManageMembersModal({ room, onAddMember, onRemoveMember, onClose 
   };
 
   return (
-    <Modal title={`Thành viên phòng: ${room.name}`} onClose={onClose}>
+    <Modal title={`Thành viên nhóm: ${room.name} (${totalMembers})`} onClose={onClose}>
       <div className="space-y-4 p-5">
-        <p className="text-xs text-slate-500">
-          Chọn thành viên hoặc nhập UUID để thêm / xóa khỏi nhóm (yêu cầu quyền trưởng nhóm <b>OWNER</b>).
-        </p>
-        {directory.length > 0 && (
-          <select
+        {/* Danh sách chi tiết thành viên hiện có trong nhóm */}
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Danh sách thành viên ({totalMembers})
+            </h4>
+            {isOwner && (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                Bạn là Trưởng nhóm
+              </span>
+            )}
+          </div>
+          {memberList.length === 0 ? (
+            <div className="text-xs text-slate-400 bg-slate-50 border border-slate-200 rounded-lg p-3 text-center">
+              Chưa có thông tin chi tiết thành viên.
+            </div>
+          ) : (
+            <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white">
+              {memberList.map((m) => {
+                const isMe = m.id === currentUserId;
+                const isGroupOwner = m.role === 'OWNER';
+                return (
+                  <div key={m.id} className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-7 h-7 rounded-full bg-brand-100 text-brand-700 font-bold flex items-center justify-center shrink-0 uppercase text-[11px]">
+                        {(m.name || '?').slice(0, 2)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 truncate">
+                          {m.name} {isMe && <span className="text-slate-400 font-normal">(Bạn)</span>}
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="font-mono text-[10px] uppercase px-1.5 py-0.2 rounded bg-slate-100 text-slate-600">
+                            {m.lang || 'VI'}
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${
+                              isGroupOwner
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {isGroupOwner ? 'Trưởng nhóm' : 'Thành viên'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    {isOwner && !isMe && (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => handleAction('remove', m.id)}
+                        className="shrink-0 text-[11px] font-semibold text-red-600 hover:bg-red-50 border border-red-200 rounded-md px-2 py-1 disabled:opacity-50"
+                        title="Xóa khỏi nhóm"
+                      >
+                        Xóa
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Khu vực thêm / xóa thành viên */}
+        <div className="pt-2 border-t border-slate-100 space-y-2.5">
+          <p className="text-xs text-slate-500">
+            Thêm thành viên mới vào nhóm (yêu cầu quyền trưởng nhóm <b>OWNER</b>):
+          </p>
+          {addableUsers.length > 0 && (
+            <select
+              value={userId}
+              onChange={(e) => setUserId(e.target.value)}
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:border-brand-500"
+            >
+              <option value="">-- Chọn người dùng để thêm --</option>
+              {addableUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.display_name} ({u.preferred_lang})
+                </option>
+              ))}
+            </select>
+          )}
+          <input
             value={userId}
             onChange={(e) => setUserId(e.target.value)}
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:border-brand-500"
-          >
-            <option value="">-- Chọn thành viên --</option>
-            {directory.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.display_name} ({u.preferred_lang})
-              </option>
-            ))}
-          </select>
-        )}
-        <input
-          value={userId}
-          onChange={(e) => setUserId(e.target.value)}
-          placeholder="Hoặc nhập UUID người dùng..."
-          className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none focus:border-brand-500"
-          autoFocus
-        />
-        {err && <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">{err}</div>}
-        {ok && <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">{ok}</div>}
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => handleAction('remove')}
-            className="px-3 py-2 text-xs font-semibold text-red-600 border border-red-200 hover:bg-red-50 rounded-lg"
-          >
-            Xóa thành viên
-          </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => handleAction('add')}
-            className="px-4 py-2 text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white rounded-lg"
-          >
-            + Thêm thành viên
-          </button>
+            placeholder="Hoặc nhập UUID người dùng..."
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none focus:border-brand-500"
+          />
+          {err && <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">{err}</div>}
+          {ok && <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">{ok}</div>}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+            >
+              Đóng
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleAction('add')}
+              className="px-4 py-2 text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white rounded-lg disabled:opacity-50"
+            >
+              + Thêm thành viên
+            </button>
+          </div>
         </div>
       </div>
     </Modal>
