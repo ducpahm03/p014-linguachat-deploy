@@ -1,0 +1,212 @@
+openapi: 3.0.3
+info:
+  title: LinguaChat Writing Copilot API
+  version: 1.0.0
+  description: >
+    Hợp đồng API dùng chung cho Web App MVP và Chrome Extension (005-writing-copilot).
+    Gồm 1 endpoint công khai (NestJS) và 1 endpoint nội bộ (Python AI Service).
+
+paths:
+  /api/v1/ai/writing-assist:
+    post:
+      summary: "[Web App & Chrome Extension] Sửa ngữ pháp, chuốt wording, hỗ trợ gõ trộn theo Glossary"
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WritingAssistRequest"
+      responses:
+        "200":
+          description: Trả về câu đã sửa, giải thích lỗi tiếng Việt, dịch ngược và 2 phương án thay thế
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WritingAssistResult"
+        "400":
+          description: Câu nháp rỗng, chỉ có emoji/số, vượt 5000 ký tự, hoặc tone không hợp lệ
+        "401":
+          description: Chưa đăng nhập hoặc JWT đã hết hạn / bị thu hồi
+        "402":
+          description: Hết ngân sách AI 50 USD cho đợt demo (BUDGET_EXHAUSTED)
+        "403":
+          description: Không phải thành viên của conversation_id (khi gọi từ Web App) hoặc tài khoản bị LOCKED
+        "429":
+          description: Vượt giới hạn tần suất (tối đa 15 lượt/phút/người dùng)
+        "503":
+          description: Dịch vụ AI tạm thời không khả dụng (AI_UNAVAILABLE)
+
+  /internal/v1/writing-assist:
+    post:
+      summary: "[Internal Python AI Service] Harness Agent xử lý writing-assist (yêu cầu X-Internal-Secret)"
+      parameters:
+        - name: X-Internal-Secret
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalWritingAssistRequest"
+      responses:
+        "200":
+          description: Kết quả từ Harness Agent kèm metadata usage để NestJS ghi llm_usage_logs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalWritingAssistResponse"
+        "401":
+          description: Sai hoặc thiếu X-Internal-Secret
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    WritingAssistRequest:
+      type: object
+      required: [text, target_lang]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          example: "Yesterday we check the khung gầm VF8, have 2 issue need fix fast"
+        target_lang:
+          type: string
+          enum: [en, vi, ja]
+          example: "en"
+        native_lang:
+          type: string
+          default: "vi"
+          example: "vi"
+        tone:
+          type: string
+          enum: [fix_only, professional, friendly, concise]
+          default: "fix_only"
+        conversation_id:
+          type: string
+          format: uuid
+          nullable: true
+        recent_messages:
+          type: array
+          maxItems: 6
+          items:
+            type: string
+            maxLength: 400
+        domain:
+          type: string
+          enum: [AUTOMOTIVE, REAL_ESTATE, GENERAL]
+
+    InternalWritingAssistRequest:
+      type: object
+      description: Tuân thủ Constitution §III — mở rộng từ UnifiedMessageEvent (trigger_mode = writing_assist)
+      required: [platform, trigger_mode, room_id, message_id, sender_id, sender_name, input_type, raw_content, target_langs, writing_options]
+      properties:
+        platform: { type: string, enum: [webapp, chrome_extension] }
+        trigger_mode: { type: string, enum: [writing_assist] }
+        room_id: { type: string }
+        message_id: { type: string }
+        sender_id: { type: string }
+        sender_name: { type: string }
+        input_type: { type: string, enum: [text] }
+        raw_content: { type: string, minLength: 1, maxLength: 5000 }
+        target_langs:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items: { type: string, enum: [en, vi, ja] }
+        recent_messages:
+          type: array
+          maxItems: 6
+          items: { type: string, maxLength: 400 }
+        writing_options:
+          type: object
+          required: [native_lang, tone]
+          properties:
+            native_lang: { type: string, default: "vi" }
+            tone: { type: string, enum: [fix_only, professional, friendly, concise], default: "fix_only" }
+            domain: { type: string, enum: [AUTOMOTIVE, REAL_ESTATE, GENERAL] }
+
+    WritingEditItem:
+      type: object
+      required: [from, to, type, reason]
+      properties:
+        from: { type: string }
+        to: { type: string }
+        type: { type: string, enum: [grammar, wording, glossary, tone] }
+        reason: { type: string }
+
+    WritingAssistResult:
+      type: object
+      required: [original_text, corrected_text, source, back_translation, variants, edits, is_already_natural, glossary_applied, latency_ms]
+      properties:
+        original_text: { type: string }
+        corrected_text: { type: string }
+        source:
+          type: string
+          enum: [llm, fallback]
+          description: Nguồn xử lý tường minh theo Constitution §II (llm hoặc fallback không phí)
+        back_translation:
+          type: string
+          nullable: true
+          description: Bản dịch ngược sang native_lang; bắt buộc có mặt và phải là null khi target_lang === native_lang
+        variants:
+          type: object
+          minProperties: 2
+          additionalProperties: { type: string }
+          description: >
+            Tối thiểu 2 phương án diễn đạt thay thế giữ nguyên ý & bám tone:
+            nhánh llm trả 2 diễn đạt khác cùng tone;
+            nhánh fallback trả 2 khóa xác định `literal` (chuẩn hóa + Glossary) và `mt_assisted` (MT dự phòng + Glossary).
+        edits:
+          type: array
+          description: >
+            Danh sách thay đổi kèm lý do tiếng Việt; ở nhánh fallback ghi rõ từng thay đổi Glossary (`glossary`),
+            chuẩn hóa dấu câu/khoảng trắng (`grammar`), hoặc chuyển ngữ phần gõ trộn qua MT (`wording`).
+          items:
+            $ref: "#/components/schemas/WritingEditItem"
+        is_already_natural: { type: boolean }
+        glossary_applied:
+          type: array
+          items: { type: string }
+        repaired: { type: boolean }
+        latency_ms: { type: integer }
+
+    InternalWritingAssistResponse:
+      type: object
+      description: Tuân thủ Constitution §III — bọc trong UnifiedTranslationResult kèm payload writing_assist
+      required: [message_id, detected_lang, translations, writing_assist]
+      properties:
+        message_id: { type: string }
+        detected_lang: { type: string }
+        translations:
+          type: array
+          items:
+            type: object
+            required: [target_lang, translated_text, engine, source, latency_ms, status]
+            properties:
+              target_lang: { type: string }
+              translated_text: { type: string }
+              engine: { type: string, enum: [LLM, MT_FALLBACK] }
+              source: { type: string, enum: [llm, fallback] }
+              model_name: { type: string, nullable: true }
+              latency_ms: { type: integer }
+              status: { type: string, enum: [OK, FALLBACK] }
+              usage:
+                type: object
+                properties:
+                  provider: { type: string }
+                  input_tokens: { type: integer }
+                  output_tokens: { type: integer }
+                  cost_usd: { type: number }
+        writing_assist:
+          $ref: "#/components/schemas/WritingAssistResult"
