@@ -84,3 +84,30 @@ def unmask_pii_reversible(text: str, mapping: dict[str, str]) -> str:
     for token, original in mapping.items():
         restored = restored.replace(token, original)
     return restored
+
+
+_UNCERTAIN_PASSWORD_RE = re.compile(
+    r"(?i)(?:\b(?:mật\s*khẩu|mat\s*khau|password|passcode|passphrase)\b(?:\s+\S+){0,3})",
+)
+
+
+def detect_uncertain_password_spans(text: str) -> list[dict[str, object]]:
+    """Detect uncertain password-like spans not already covered by deterministic PII_RULES (005-FR-006, SC-003)."""
+    if not text:
+        return []
+
+    masked, _ = mask_pii_reversible(text)
+    spans: list[dict[str, object]] = []
+    for match in _UNCERTAIN_PASSWORD_RE.finditer(masked):
+        snippet = match.group(0).strip()
+        if not snippet or "<SECRET_" in snippet:
+            continue
+        spans.append(
+            {
+                "span": snippet,
+                "start": match.start(),
+                "end": match.end(),
+                "reason": "Phát hiện dấu hiệu mật khẩu chưa rõ ranh giới — vui lòng xác nhận vùng cần che trước khi gửi.",
+            }
+        )
+    return spans

@@ -6,7 +6,7 @@ export type TranslationSource = 'llm' | 'fallback' | 'cache' | 'user_edit';
 export type TranslationEngineName = 'LLM' | 'MT_FALLBACK' | 'CACHE' | 'USER_EDIT';
 
 export interface UnifiedMessageEvent {
-  platform: 'webapp' | 'extension_zalo' | 'extension_messenger' | 'discord';
+  platform: 'webapp' | 'chrome_extension' | 'extension_zalo' | 'extension_messenger' | 'discord';
   trigger_mode: string;
   room_id: string;
   message_id: string;
@@ -17,6 +17,42 @@ export interface UnifiedMessageEvent {
   target_langs: string[];
   recent_messages: string[];
   callback_url: string;
+}
+
+export interface WritingOptions {
+  native_lang: string;
+  tone: 'fix_only' | 'professional' | 'friendly' | 'concise';
+  domain?: 'AUTOMOTIVE' | 'REAL_ESTATE' | 'GENERAL';
+}
+
+export interface InternalWritingAssistRequest extends UnifiedMessageEvent {
+  platform: 'webapp' | 'chrome_extension';
+  trigger_mode: 'writing_assist';
+  writing_options: WritingOptions;
+}
+
+export interface WritingEditItem {
+  from: string;
+  to: string;
+  type: 'grammar' | 'wording' | 'glossary' | 'tone';
+  reason: string;
+}
+
+export interface WritingAssistResult {
+  original_text: string;
+  corrected_text: string;
+  source: 'llm' | 'fallback';
+  back_translation: string | null;
+  variants: Record<string, string>;
+  edits: WritingEditItem[];
+  is_already_natural: boolean;
+  glossary_applied: string[];
+  repaired: boolean;
+  latency_ms: number;
+}
+
+export interface InternalWritingAssistResponse extends UnifiedTranslationResult {
+  writing_assist: WritingAssistResult;
 }
 
 export interface TranslationUsagePayload {
@@ -103,5 +139,10 @@ export class AiBridgeClient {
       this.logger.warn(`Failed to embed glossary term ${termId}: ${(error as Error).message}`);
       return { term_id: termId, embedded: false };
     }
+  }
+
+  async writingAssist(event: InternalWritingAssistRequest): Promise<InternalWritingAssistResponse> {
+    const { data } = await this.http.post<InternalWritingAssistResponse>('/writing-assist', event);
+    return data;
   }
 }

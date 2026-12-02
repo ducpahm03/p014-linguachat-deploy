@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 TranslationEngineName = Literal["LLM", "MT_FALLBACK", "CACHE", "USER_EDIT"]
 TranslationSource = Literal["llm", "fallback", "cache", "user_edit"]
@@ -16,10 +16,15 @@ TranslationStatusName = Literal["OK", "FALLBACK", "FAILED"]
 ClarificationReason = Literal["AMBIGUOUS", "MULTI_MEANING"]
 TrackedStateType = Literal["SCHEDULE", "DEAL", "TASK", "DECISION"]
 LlmTaskName = Literal["STT", "TRANSLATE", "AMBIGUITY", "THREAD", "STATE_EXTRACT"]
+WritingTargetLang = Literal["en", "vi", "ja"]
+WritingTone = Literal["fix_only", "professional", "friendly", "concise"]
+WritingDomain = Literal["AUTOMOTIVE", "REAL_ESTATE", "GENERAL"]
+WritingEditType = Literal["grammar", "wording", "glossary", "tone"]
+WritingSource = Literal["llm", "fallback"]
 
 
 class UnifiedMessageEvent(BaseModel):
-    platform: Literal["webapp", "extension_zalo", "extension_messenger", "discord"] = "webapp"
+    platform: Literal["webapp", "chrome_extension", "extension_zalo", "extension_messenger", "discord"] = "webapp"
     trigger_mode: str = "webapp_chat"
     room_id: str
     message_id: str
@@ -115,3 +120,74 @@ class AiPostAnalysisPayload(BaseModel):
     clarification: ClarificationPayload | None = None
     tracked_state: TrackedStatePayload | None = None
     usage: PostAnalysisUsagePayload | None = None
+
+
+class WritingOptions(BaseModel):
+    native_lang: str = "vi"
+    tone: WritingTone = "fix_only"
+    domain: WritingDomain | None = None
+
+
+class WritingEditItem(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_text: str = Field(alias="from")
+    to: str
+    type: WritingEditType
+    reason: str
+
+
+class WritingAssistResult(BaseModel):
+    original_text: str
+    corrected_text: str
+    source: WritingSource
+    back_translation: str | None
+    variants: dict[str, str]
+    edits: list[WritingEditItem] = Field(default_factory=list)
+    is_already_natural: bool = False
+    glossary_applied: list[str] = Field(default_factory=list)
+    repaired: bool = False
+    latency_ms: int = 0
+
+    @field_validator("variants")
+    @classmethod
+    def _validate_min_variants(cls, v: dict[str, str]) -> dict[str, str]:
+        if len(v) < 2:
+            raise ValueError("variants must contain at least 2 phrasing alternatives (FR-004)")
+        return v
+
+
+class InternalWritingAssistRequest(UnifiedMessageEvent):
+    platform: Literal["webapp", "chrome_extension"] = "webapp"
+    trigger_mode: Literal["writing_assist"] = "writing_assist"
+    target_langs: list[WritingTargetLang]
+    writing_options: WritingOptions = Field(default_factory=WritingOptions)
+
+    @field_validator("raw_content")
+    @classmethod
+    def _validate_raw_content(cls, v: str) -> str:
+        trimmed = v.strip()
+        if len(trimmed) < 1 or len(trimmed) > 5000:
+            raise ValueError("raw_content must be 1..5000 Unicode characters after trimming (FR-002)")
+        return trimmed
+
+    @field_validator("target_langs")
+    @classmethod
+    def _validate_target_langs(cls, v: list[WritingTargetLang]) -> list[WritingTargetLang]:
+        if len(v) != 1:
+            raise ValueError("target_langs must contain exactly 1 supported target language in en/vi/ja (FR-012)")
+        return v
+
+    @field_validator("recent_messages")
+    @classmethod
+    def _validate_recent_messages(cls, v: list[str]) -> list[str]:
+        if len(v) > 6:
+            raise ValueError("recent_messages must contain at most 6 items (FR-002)")
+        for item in v:
+            if len(item) > 400:
+                raise ValueError("Each recent_messages item must be at most 400 characters (FR-002)")
+        return v
+
+
+class InternalWritingAssistResponse(UnifiedTranslationResult):
+    writing_assist: WritingAssistResult
