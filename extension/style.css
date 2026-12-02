@@ -1,0 +1,159 @@
+/* LinguaChat Extension — Isolated Dual Translation & HITL Row Styles (003-chrome-extension) */
+
+.lc-dual-container {
+  position: relative;
+}
+
+.lc-dual-row {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.06);
+  border-left: 3px solid #2563eb;
+  font-size: 0.92em;
+  line-height: 1.42;
+  color: inherit;
+  word-break: break-word;
+}
+
+.lc-dual-row.layout-side-by-side {
+  display: inline-block;
+  margin-left: 8px;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.lc-dual-row.layout-stacked {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.lc-dual-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  opacity: 0.85;
+}
+
+.lc-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.lc-badge-free_mt {
+  background: rgba(100, 116, 139, 0.16);
+  color: #334155;
+}
+
+.lc-badge-llm,
+.lc-badge-ai {
+  background: rgba(37, 99, 235, 0.14);
+  color: #1d4ed8;
+}
+
+.lc-badge-cache {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.lc-badge-fallback {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+.lc-badge-user_edit {
+  background: rgba(139, 92, 246, 0.16);
+  color: #6d28d9;
+}
+
+.lc-dual-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lc-action-btn {
+  border: 1px solid rgba(100, 116, 139, 0.25);
+  background: rgba(255, 255, 255, 0.72);
+  color: #0f172a;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.lc-action-btn:hover {
+  background: #ffffff;
+  border-color: #2563eb;
+}
+
+.lc-glossary-chips {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lc-glossary-chip {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(37, 99, 235, 0.1);
+  color: #1e40af;
+}
+
+.lc-hitl-editor {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lc-hitl-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #93c5fd;
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.lc-vip-toast {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  z-index: 2147483647;
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 10px 14px;
+  border-radius: 10px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lc-vip-toast button {
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}

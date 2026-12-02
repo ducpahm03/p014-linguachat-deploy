@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>LinguaChat Extension</title>
+  <style>
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 14px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    .row:last-child { margin-bottom: 0; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .badge-guest { background: #e2e8f0; color: #334155; }
+    .badge-vip { background: #dbeafe; color: #1d4ed8; }
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: #2563eb; color: #ffffff; }
+    .btn-secondary { background: #f1f5f9; color: #0f172a; margin-top: 6px; }
+    select, input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      margin-top: 4px;
+    }
+    label.field {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 8px;
+    }
+    .muted { font-size: 11px; color: #64748b; }
+    .warn { font-size: 11px; color: #b45309; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="row">
+      <strong style="font-size:14px;">LinguaChat</strong>
+      <span id="modeBadge" class="badge badge-guest">GUEST</span>
+    </div>
+    <div id="userInfo" class="muted" style="margin-bottom:8px;">
+      Chưa đăng nhập — chỉ dùng Google Translate miễn phí. Các tính năng VIP AI &amp; Glossary đang khóa.
+    </div>
+    <button id="loginWebBtn" class="btn btn-primary" type="button">Đăng nhập qua Web</button>
+    <div id="vipActions" style="display:none;">
+      <button id="syncBtn" class="btn btn-secondary" type="button">Đồng bộ phiên VIP</button>
+      <button id="logoutBtn" class="btn btn-secondary" type="button">Đăng xuất Extension</button>
+    </div>
+    <div id="statusMsg" class="warn" style="display:none;"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span>Bật dịch song song toàn cục</span>
+      <input id="enabledGlobal" type="checkbox" checked />
+    </div>
+    <div class="row">
+      <span>Bật trên trang hiện tại</span>
+      <input id="enabledHost" type="checkbox" checked />
+    </div>
+    <div class="row">
+      <span>Đọc ngữ cảnh cuộc chat (tối đa 6 tin)</span>
+      <input id="readContext" type="checkbox" checked />
+    </div>
+  </div>
+
+  <div class="card">
+    <label class="field">
+      Bộ máy dịch
+      <select id="translationTier">
+        <option value="auto_vip_or_free">Tự động VIP AI + Glossary (nếu đã đăng nhập)</option>
+        <option value="free_only">Chỉ Google Translate miễn phí</option>
+      </select>
+    </label>
+    <label class="field">
+      Ngôn ngữ đích
+      <select id="targetLang">
+        <option value="vi">Tiếng Việt (vi)</option>
+        <option value="en">English (en)</option>
+        <option value="ja">日本語 (ja)</option>
+      </select>
+    </label>
+    <label class="field">
+      Bố cục hiển thị
+      <select id="layoutMode">
+        <option value="side-by-side">Song song cạnh bên (side-by-side)</option>
+        <option value="stacked">Xếp bên dưới tin gốc (stacked)</option>
+      </select>
+    </label>
+    <label class="field" style="margin-bottom:0;">
+      Giọng điệu Writing Copilot (VIP)
+      <select id="defaultTone">
+        <option value="fix_only">Chỉ sửa lỗi</option>
+        <option value="professional">Chuyên nghiệp</option>
+        <option value="friendly">Thân thiện</option>
+        <option value="concise">Ngắn gọn</option>
+      </select>
+    </label>
+  </div>
+
+  <details class="card">
+    <summary class="muted" style="cursor:pointer; font-weight:600;">Cấu hình Web App / Backend URL</summary>
+    <label class="field" style="margin-top:8px;">
+      Web App URL (Đăng nhập SSO)
+      <input id="webAppUrl" type="text" value="http://localhost:5173" />
+    </label>
+    <label class="field">
+      Backend API URL
+      <input id="apiBaseUrl" type="text" value="http://localhost:3000/api/v1" />
+    </label>
+    <button id="saveServerBtn" class="btn btn-secondary" type="button">Lưu URL</button>
+  </details>
+
+  <script src="popup.js"></script>
+</body>
+</html>

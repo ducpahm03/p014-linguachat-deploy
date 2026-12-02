@@ -22,6 +22,7 @@ import { GlossaryModule } from './glossary/glossary.module';
 import { HitlModule } from './hitl/hitl.module';
 import { UsersModule } from './users/users.module';
 import { WritingAssistModule } from './writing-assist/writing-assist.module';
+import { ExtensionModule } from './extension/extension.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { WritingAssistModule } from './writing-assist/writing-assist.module';
     GlossaryModule,
     AdminModule,
     WritingAssistModule,
+    ExtensionModule,
   ],
   controllers: [AppController],
   providers: [
