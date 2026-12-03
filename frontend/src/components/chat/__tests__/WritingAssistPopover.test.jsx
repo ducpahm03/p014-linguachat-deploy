@@ -300,4 +300,22 @@ describe('WritingAssistPopover & ChatArea Integration (T011 — US1, US2, FR-004
     fireEvent.click(openBtn);
     expect(screen.getByRole('dialog', { name: /Trợ lý soạn thảo/i })).toBeInTheDocument();
   });
+
+  it('preserves @mention tags from original draft when applying polished text on Web App', async () => {
+    api.writingAssist.mockResolvedValueOnce({
+      ...MOCK_LLM_RESULT,
+      corrected_text: 'Please check the VF8 chassis.',
+    });
+    renderChatArea();
+
+    const input = screen.getByPlaceholderText(/Nhập tin nhắn/i);
+    fireEvent.change(input, { target: { value: '@John please check khung gầm VF8' } });
+    fireEvent.click(screen.getByRole('button', { name: /Chuốt câu/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếng Anh|EN/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Phân tích|Chuốt ngay/i }));
+
+    expect(await screen.findByText('@John Please check the VF8 chassis.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Áp dụng/i }));
+    expect(input.value).toBe('@John Please check the VF8 chassis.');
+  });
 });

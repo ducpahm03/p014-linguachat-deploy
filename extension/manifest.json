@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "LinguaChat — AI Writing Copilot",
+  "version": "1.0.0",
+  "description": "Sửa ngữ pháp, chuốt câu, gõ trộn theo Glossary và che PII ngay trên Messenger, Zalo Web, Telegram Web, Gmail và mọi trang web.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://www.messenger.com/*",
+    "https://messenger.com/*",
+    "https://chat.zalo.me/*",
+    "https://web.telegram.org/*",
+    "https://mail.google.com/*",
+    "https://discord.com/*",
+    "https://www.facebook.com/*",
+    "http://localhost:3000/*",
+    "https://*.onrender.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "LinguaChat Writing Copilot"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
