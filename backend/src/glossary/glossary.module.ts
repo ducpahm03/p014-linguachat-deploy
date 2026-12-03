@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { GlossaryController } from './glossary.controller';
+import { GlossaryController, PublicGlossaryController } from './glossary.controller';
 import { GlossaryService } from './glossary.service';
 
 @Module({
-  controllers: [GlossaryController],
+  controllers: [GlossaryController, PublicGlossaryController],
   providers: [GlossaryService],
   exports: [GlossaryService],
 })

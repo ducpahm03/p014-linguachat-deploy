@@ -38,7 +38,10 @@ const http = async (path, method = 'GET', body) => {
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || `HTTP ${res.status}`);
+    const err = new Error(errorData.message || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.code = errorData.code || null;
+    throw err;
   }
   return res.json();
 };
@@ -151,6 +154,48 @@ export const api = {
     return http('/auth/reset-password', 'POST', { email, otp, new_password });
   },
 
+  // POST /ai/writing-assist (AI Writing Copilot — 005-writing-copilot)
+  writingAssist: async ({
+    text,
+    target_lang,
+    tone = 'fix_only',
+    conversation_id,
+    recent_messages,
+    native_lang = 'vi',
+  }) => {
+    if (CONFIG.USE_MOCK) {
+      return mock(
+        () => ({
+          original_text: text,
+          corrected_text: text.trim().endsWith('.') ? text.trim() : `${text.trim()}.`,
+          source: 'llm',
+          back_translation: target_lang === native_lang ? null : `[Dịch ngược] ${text.trim()}`,
+          variants: {
+            variant_1: `${text.trim()} (Phương án 1)`,
+            variant_2: `${text.trim()} (Phương án 2)`,
+          },
+          edits: [],
+          is_already_natural: true,
+          glossary_applied: [],
+          repaired: false,
+          latency_ms: 250,
+        }),
+        400,
+      );
+    }
+    const payload = {
+      text,
+      target_lang,
+      tone,
+      native_lang,
+    };
+    if (conversation_id) payload.conversation_id = conversation_id;
+    if (Array.isArray(recent_messages) && recent_messages.length > 0) {
+      payload.recent_messages = recent_messages;
+    }
+    return http('/ai/writing-assist', 'POST', payload);
+  },
+
   // Dịch tin nhắn (Mock fallback khi gửi tin)
   translate: async (m, targetLang, o = {}) => {
     if (CONFIG.USE_MOCK) {
@@ -252,11 +297,11 @@ export const api = {
     });
   },
 
-  // Glossary (Admin): GET, POST, PATCH, DELETE /admin/glossary
+  // Glossary: GET /glossary (read-only for all members), POST/PATCH/DELETE /admin/glossary (Admin)
   glossary: {
     list: async () => {
       if (CONFIG.USE_MOCK) return [];
-      return http('/admin/glossary', 'GET');
+      return http('/glossary', 'GET');
     },
     add: async (term) => {
       if (CONFIG.USE_MOCK) return mock(() => ({ id: 'gloss-' + Date.now() }), 200);

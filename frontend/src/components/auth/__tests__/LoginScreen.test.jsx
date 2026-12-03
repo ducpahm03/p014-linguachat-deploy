@@ -28,7 +28,7 @@ describe('LoginScreen & Onboarding (T012 & T050 — US1, FR-001a, FR-001b)', () 
 
     fireEvent.change(screen.getByLabelText(/Email/i), { target: { value: 'invalid-email' } });
     fireEvent.change(screen.getByLabelText(/Mật khẩu/i), { target: { value: '12345678' } });
-    const submitBtn = screen.getByRole('button', { name: 'Đăng nhập bằng Email' });
+    const submitBtn = screen.getByRole('button', { name: 'Đăng nhập' });
     fireEvent.submit(submitBtn.closest('form'));
 
     expect(screen.getByRole('alert')).toHaveTextContent('Email chưa đúng định dạng');

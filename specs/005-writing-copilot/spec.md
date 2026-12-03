@@ -23,6 +23,9 @@
 - **Q5 (`FR-012`)**: Trong bản v1, người dùng chỉ nên chọn tiếng Anh, tiếng Việt hoặc tiếng Nhật làm ngôn ngữ đích, hay được chọn mọi ngôn ngữ đang bật trong LinguaChat? → **Chọn A**: Chỉ cho chọn tiếng Anh (`en`), tiếng Việt (`vi`) và tiếng Nhật (`ja`).
 - **Q6 (`FR-004`)**: Khi người dùng chọn giọng điệu, hai phương án diễn đạt thay thế nên giữ cùng giọng điệu đã chọn hay dùng giọng điệu khác? → **Chọn A**: Giữ cùng giọng điệu với câu chính, nhưng diễn đạt khác nhau và giữ nguyên ý chính.
 
+### Session 2026-12-02
+- **Q1 (`FR-008`)**: Thời điểm nhắc làm rõ câu mơ hồ / đa nghĩa trên Web App? → **Chọn Cách B**: Ẩn hộp màu vàng làm rõ sau khi tin nhắn đã gửi đi trên luồng chat trực tiếp; thay vào đó, khi người dùng đang gõ nháp và dừng gõ `1 giây` (debounce tại trình duyệt, **0 tốn phí API**), nếu phát hiện dấu hiệu câu đa nghĩa hoặc gõ trộn Anh–Việt thì hiển thị thanh nhắc nhẹ phía trên ô nhập mời bấm **`✨ Chuốt câu`** để kiểm tra trước khi gửi.
+
 **Input**: User description: "Làm tính năng kiểu Grammarly cho LinguaChat trên cả Web App MVP và Chrome Extension: hỗ trợ người dùng tự viết nhưng vẫn sửa grammar, wording, viết sao cho hay hơn theo ngữ cảnh cuộc chat (đọc tin nhắn gần nhất), hỗ trợ gõ trộn Anh–Việt theo từ điển chuyên ngành Glossary, chọn giọng điệu (tone), giải thích lỗi bằng tiếng Việt kèm dịch ngược kiểm chứng và che thông tin nhạy cảm (PII)."
 
 ---

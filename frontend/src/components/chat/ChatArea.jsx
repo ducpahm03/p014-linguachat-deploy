@@ -2,8 +2,38 @@ import { useState, useRef, useEffect, useContext } from 'react';
 import { AppCtx } from '../../contexts/AppContext';
 import { THREADS } from '../../data/mockData';
 import ChatBubble from './ChatBubble';
+import WritingAssistPopover from './WritingAssistPopover';
 import EmojiPicker from '../ui/EmojiPicker';
 import GifPicker from '../ui/GifPicker';
+import { getUiStrings } from '../../lib/i18n';
+
+const AMBIGUOUS_WORD_RE = /\b(bank|spring|charge|lead|bat|bark|match|date|right|left|light|watch|seal|crane|fair)\b/i;
+const VAGUE_VI_RE = /\b(cái đó|chỗ đó|bên đó|việc đó|nó bị|gửi lại cái|xem lại giúp|như cũ)\b/i;
+const VI_DIACRITIC_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+const EN_WORD_RE = /\b(please|check|fix|issue|need|fast|yesterday|tomorrow|send|update|confirm|meeting|price|delivery|car|chassis|brake|status|urgent)\b/i;
+
+/**
+ * Kiểm tra nhẹ tại trình duyệt (0 tốn phí API) các câu có từ đa nghĩa, câu mơ hồ hoặc gõ trộn ngôn ngữ
+ * và hiển thị gợi ý theo ngôn ngữ gốc người dùng đã chọn (vi / en / ja).
+ */
+export function detectPreSendDraftHint(rawText, userLang = 'vi') {
+  const trimmed = (rawText || '').trim();
+  if (trimmed.length < 6) return null;
+
+  const ui = getUiStrings(userLang);
+
+  if (VI_DIACRITIC_RE.test(trimmed) && EN_WORD_RE.test(trimmed)) {
+    return ui.hintMixed;
+  }
+  const ambMatch = trimmed.match(AMBIGUOUS_WORD_RE);
+  if (ambMatch) {
+    return ui.hintAmbiguous(ambMatch[1]);
+  }
+  if (VAGUE_VI_RE.test(trimmed) && trimmed.length < 60) {
+    return ui.hintVague;
+  }
+  return null;
+}
 
 export default function ChatArea({ room, messages, send, onEdit, onRetry, onClarify, onRate, onFeedback, mode, setMode, aiOn, toggleAI, sendGif, theme = 'slate', onManageMembers }) {
   const [text, setText] = useState('');
@@ -13,6 +43,10 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
   const [thread, setThread] = useState('all');
   const [recording, setRecording] = useState(false);
   const [picker, setPicker] = useState(null);
+  const [writingAssistOpen, setWritingAssistOpen] = useState(false);
+  const [writingAssistLoading, setWritingAssistLoading] = useState(false);
+  const [preSendHint, setPreSendHint] = useState(null);
+  const [hintDismissedFor, setHintDismissedFor] = useState('');
   const endRef = useRef(null);
   const inputRef = useRef(null);
   const ctx = useContext(AppCtx);
@@ -25,8 +59,40 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
     setTimeout(() => { el?.focus(); el?.setSelectionRange(a + em.length, a + em.length); }, 0);
   };
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages.length, thread]);
-  useEffect(() => { setReplyTo(null); setThread('all'); setSearch(''); }, [room.id]);
+  useEffect(() => { endRef.current?.scrollIntoView?.({ behavior: 'smooth' }); }, [messages.length, thread]);
+  useEffect(() => {
+    setReplyTo(null);
+    setThread('all');
+    setSearch('');
+    setWritingAssistOpen(false);
+    setPreSendHint(null);
+  }, [room.id]);
+
+  const userLang = (ctx?.me?.lang || 'vi').toLowerCase();
+  const ui = getUiStrings(userLang);
+
+  // Debounce 1s kiểm tra câu mơ hồ / đa nghĩa / gõ trộn ngay khi đang soạn (0 tốn phí API)
+  useEffect(() => {
+    if (writingAssistOpen || !text.trim() || text === hintDismissedFor) {
+      setPreSendHint(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setPreSendHint(detectPreSendDraftHint(text, userLang));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [text, writingAssistOpen, hintDismissedFor, userLang]);
+
+  const closeWritingAssist = () => {
+    setWritingAssistOpen(false);
+    inputRef.current?.focus();
+  };
+
+  const applyWritingAssist = (newText) => {
+    setText(newText);
+    setWritingAssistOpen(false);
+    inputRef.current?.focus();
+  };
 
   const present = [...new Set(messages.map(m => m.thread).filter(Boolean))];
   const shown = messages.filter(m =>
@@ -73,33 +139,29 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
               </h2>
               <span className="text-sm">{room.flags}</span>
             </div>
-            <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            <div className="text-xs mt-1 flex items-center gap-2" style={{ color: 'var(--text-muted)' }}>
               {room.type === 'group' ? (
-                <>
-                  {room.members || 2} thành viên •{' '}
-                  <span className="text-brand-600 font-medium">
-                    <i className="fa-solid fa-star text-amber-400"></i> Glossary: {room.domain || 'GENERAL'}
-                  </span>
-                  {onManageMembers && (
-                    <button
-                      type="button"
-                      onClick={() => onManageMembers(room)}
-                      className="ml-2 text-brand-600 hover:underline font-semibold"
-                    >
-                      + Quản lý thành viên
-                    </button>
-                  )}
-                </>
-              ) : 'Trò chuyện cá nhân'}
+                <button
+                  type="button"
+                  onClick={() => onManageMembers && onManageMembers(room)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200/80 hover:border-blue-200 font-medium transition"
+                  title={ui.membersTooltip}
+                >
+                  <i className="fa-solid fa-user-group text-[10px]"></i>
+                  <span>{ui.membersCount(room.memberList?.length ?? room.members ?? 0)}</span>
+                </button>
+              ) : (
+                <span>{ui.directChat}</span>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-3">
             <div
               className="hidden md:flex rounded-lg p-0.5 text-[11px] font-semibold border transition-colors"
               style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-main)' }}
-              title="Cách hiển thị tin nhắn"
+              title={ui.modeTooltip}
             >
-              {[['orig', 'Gốc'], ['both', 'Song ngữ'], ['trans', 'Dịch']].map(([k, l]) => (
+              {[['orig', ui.modeOrig], ['both', ui.modeBoth], ['trans', ui.modeTrans]].map(([k, l]) => (
                 <button
                   key={k}
                   onClick={() => setMode(k)}
@@ -118,16 +180,25 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
               onClick={toggleAI}
               role="switch"
               aria-checked={aiOn}
-              title={aiOn ? 'Bấm để tắt AI dịch' : 'Bấm để bật AI dịch'}
+              title={aiOn ? ui.aiOnTooltip : ui.aiOffTooltip}
               className={`px-3 py-1 border rounded-full text-xs font-semibold items-center gap-1.5 hidden md:flex transition ${aiOn ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-slate-100 text-slate-500 border-slate-300 hover:bg-slate-200'}`}
             >
               <span className={`w-2 h-2 rounded-full ${aiOn ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
-              {aiOn ? 'AI đang bật' : 'AI đã tắt'}
+              {aiOn ? ui.aiOn : ui.aiOff}
             </button>
-            <div className="flex items-center gap-4 text-slate-400 text-lg border-l pl-4" style={{ borderColor: 'var(--border-main)' }}>
-              <i className="fa-solid fa-phone hover:text-brand-600 cursor-pointer"></i>
-              <i className="fa-solid fa-video hover:text-brand-600 cursor-pointer"></i>
-              <i onClick={() => setSearching(!searching)} className={`fa-solid fa-magnifying-glass cursor-pointer ${searching ? 'text-brand-600' : 'hover:text-brand-600'}`}></i>
+            <div className="flex items-center gap-2 border-l pl-3" style={{ borderColor: 'var(--border-main)' }}>
+              <button
+                type="button"
+                onClick={() => setSearching(!searching)}
+                title={ui.searchTooltip}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
+                  searching
+                    ? 'bg-blue-50 text-blue-600'
+                    : 'text-slate-400 hover:text-blue-600 hover:bg-slate-100'
+                }`}
+              >
+                <i className="fa-solid fa-magnifying-glass text-sm"></i>
+              </button>
             </div>
           </div>
         </div>
@@ -156,7 +227,7 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Tìm trong đoạn chat (gốc & dịch)..."
+              placeholder={ui.searchPlaceholder}
               className="flex-1 bg-slate-50 border border-slate-200 rounded p-1.5 text-sm focus:outline-none focus:border-brand-500"
               autoFocus
             />
@@ -175,7 +246,7 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
         {shown.length === 0 && (
           <div className="h-full flex flex-col items-center justify-center text-slate-400 text-sm gap-2">
             <i className="fa-regular fa-comments text-3xl"></i>
-            {search ? 'Không có tin nhắn khớp với từ khóa.' : 'Chưa có tin nhắn. Hãy gửi tin đầu tiên.'}
+            {search ? ui.emptySearch : ui.emptyRoom}
           </div>
         )}
         {shown.map(m => (
@@ -198,17 +269,63 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
           </>
         )}
 
+        <WritingAssistPopover
+          isOpen={writingAssistOpen}
+          draftText={text}
+          nativeLang={(ctx?.me?.lang || 'vi').toLowerCase()}
+          conversationId={room?.id}
+          onApply={applyWritingAssist}
+          onClose={closeWritingAssist}
+          onLoadingChange={setWritingAssistLoading}
+        />
+
         {!aiOn && (
           <div className="mb-2 mx-4 text-xs text-slate-600 bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
-            <span><i className="fa-solid fa-power-off mr-1.5"></i>AI đang tắt: tin gửi đi giữ nguyên bản, không được dịch.</span>
-            <button onClick={toggleAI} className="font-semibold text-brand-600 hover:underline">Bật lại</button>
+            <span><i className="fa-solid fa-power-off mr-1.5"></i>{ui.aiOffBanner}</span>
+            <button onClick={toggleAI} className="font-semibold text-brand-600 hover:underline">{ui.turnBackOn}</button>
+          </div>
+        )}
+
+        {preSendHint && !writingAssistOpen && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-2 mx-4 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2"
+          >
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span aria-hidden="true">💡</span>
+              <span className="truncate">{preSendHint}</span>
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setPreSendHint(null);
+                  setWritingAssistOpen(true);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px] transition"
+              >
+                {ui.hintOpenBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHintDismissedFor(text);
+                  setPreSendHint(null);
+                }}
+                aria-label={ui.hintCloseLabel}
+                className="text-amber-700 hover:text-amber-900 px-1"
+              >
+                ✕
+              </button>
+            </div>
           </div>
         )}
 
         {replyTo && (
           <div className="mb-2 bg-slate-50 border-l-4 border-brand-500 p-2 rounded-r-lg flex justify-between items-start mx-4">
             <div className="min-w-0">
-              <div className="text-xs font-bold text-brand-700 mb-0.5">Đang trả lời {replyTo.sender.name}</div>
+              <div className="text-xs font-bold text-brand-700 mb-0.5">{ui.replyingTo(replyTo.sender.name)}</div>
               <div className="text-xs text-slate-600 truncate">{replyTo.originalText}</div>
             </div>
             <button onClick={() => setReplyTo(null)} className="text-slate-400 hover:text-red-500 px-2">
@@ -252,29 +369,54 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
               type="text"
               value={text}
               onChange={e => setText(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && go()}
-              placeholder={aiOn ? 'Nhập tin nhắn, AI sẽ tự nhận diện và dịch theo ngôn ngữ từng thành viên...' : 'AI đang tắt, tin sẽ gửi nguyên bản...'}
+              onKeyDown={e => {
+                if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'g') {
+                  e.preventDefault();
+                  setPicker(null);
+                  setWritingAssistOpen(true);
+                  return;
+                }
+                if (e.key === 'Enter') go();
+              }}
+              placeholder={aiOn ? ui.inputPlaceholderOn : ui.inputPlaceholderOff}
               className="flex-1 bg-transparent focus:outline-none text-sm py-1.5 px-2 text-slate-800 placeholder-slate-400"
             />
           )}
 
           <button
-            onClick={() => setRecording(!recording)}
-            className={`text-lg ml-1 ${recording ? 'text-red-500' : 'text-slate-400 hover:text-red-500'}`}
-            title="Ghi âm (STT → dịch)"
+            type="button"
+            disabled={writingAssistLoading}
+            onClick={() => {
+              setPicker(null);
+              setWritingAssistOpen(prev => !prev);
+            }}
+            aria-label={ui.polishTooltip}
+            title={ui.polishTooltip}
+            className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed ${
+              writingAssistOpen
+                ? 'bg-brand-600 text-white border-brand-600'
+                : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+            }`}
           >
-            <i className={`fa-solid ${recording ? 'fa-stop' : 'fa-microphone'}`}></i>
+            <span aria-hidden="true">✨</span>
+            <span>{ui.polishBtn}</span>
           </button>
+
           <button
+            type="button"
             onClick={go}
             disabled={!text.trim()}
-            className={`text-xl ml-2 ${text.trim() ? 'text-brand-600 hover:text-brand-700' : 'text-slate-300'}`}
-            title="Gửi"
+            className={`w-8 h-8 rounded-full flex items-center justify-center transition ${
+              text.trim()
+                ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm'
+                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+            }`}
+            title={ui.sendTooltip}
           >
-            <i className="fa-solid fa-paper-plane"></i>
+            <i className="fa-solid fa-paper-plane text-xs"></i>
           </button>
         </div>
-        <p className="text-[10px] text-slate-400 mt-1.5 text-center">Nhấn Enter để gửi tin nhắn (tối đa 5.000 ký tự). Bấm Toggle trên mỗi tin để đổi Gốc ↔ Dịch.</p>
+        <p className="text-[10px] text-slate-400 mt-1.5 text-center">{ui.footerHint}</p>
       </div>
     </main>
   );

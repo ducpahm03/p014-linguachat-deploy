@@ -2,8 +2,10 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppCtx } from './contexts/AppContext';
 import { GLOSSARY0 } from './data/mockData';
 import { api, connectSocket, joinSocketConversation, sendSocketMessage, CONFIG } from './services/api';
+import { getUiStrings } from './lib/i18n';
 import { Toast } from './components/ui/Common';
 import LoginScreen from './components/auth/LoginScreen';
+import LandingPage from './components/auth/LandingPage';
 import LeftSidebar from './components/layout/LeftSidebar';
 import RightSidebar from './components/layout/RightSidebar';
 import ChatArea from './components/chat/ChatArea';
@@ -42,6 +44,14 @@ function engineToSource(engine) {
 
 function mapConversationToRoom(conv, currentUser) {
   const isGroup = (conv.type || 'GROUP').toUpperCase() === 'GROUP';
+  const memberList = Array.isArray(conv.members)
+    ? conv.members.map((m) => ({
+        id: m.user?.id || m.user_id,
+        name: m.user?.display_name || 'Thành viên',
+        lang: (m.user?.preferred_lang || 'vi').toUpperCase(),
+        role: m.member_role || 'MEMBER',
+      }))
+    : [];
   let title = conv.title;
   if (!title && !isGroup && Array.isArray(conv.members)) {
     const partner = conv.members.find((m) => m.user_id !== currentUser?.id)?.user;
@@ -54,7 +64,8 @@ function mapConversationToRoom(conv, currentUser) {
     flags: '🇻🇳🌐',
     lang: (currentUser?.lang || 'EN').toUpperCase(),
     domain: 'GENERAL',
-    members: conv.members?.length || 2,
+    members: memberList.length,
+    memberList,
     unread: 0,
     created_by: conv.created_by,
   };
@@ -93,14 +104,7 @@ function mapMessageFromApi(msg, currentUser) {
     thread: msg.thread_id || null,
     time: formatTime(msg.created_at),
     createdAt: msg.created_at,
-    clarify:
-      msg.clarification && msg.clarification.status === 'PENDING'
-        ? {
-            id: msg.clarification.id,
-            question: msg.clarification.reason,
-            options: Array.isArray(msg.clarification.options) ? msg.clarification.options : [],
-          }
-        : null,
+    clarify: null,
   };
 }
 
@@ -108,16 +112,22 @@ export default function App() {
   const [rooms, setRooms] = useState([]);
   const [roomId, setRoomId] = useState(null);
   const [view, setView] = useState('chat');
+  const [authView, setAuthView] = useState('landing'); // 'landing' | 'login' | 'register'
   const [messages, setMessages] = useState([]);
   const [glossary, setGlossary] = useState(GLOSSARY0);
   const [user, setUser] = useState(() => {
     try {
+      const token = localStorage.getItem('lc_token');
+      if (!token && !CONFIG.USE_MOCK) return null;
       return JSON.parse(localStorage.getItem('lc_user'));
     } catch {
       return null;
     }
   });
   const role = user?.role;
+  const userId = user?.id || null;
+  const userRef = useRef(user);
+  userRef.current = user;
 
   const [mode, setMode] = useState(() => displayModeToUi(user?.display_mode));
   const [aiOn, setAiOn] = useState(true);
@@ -138,6 +148,10 @@ export default function App() {
   }, []);
 
   const login = (u, remember, token) => {
+    try {
+      localStorage.setItem('lc_token', token || '');
+      remember ? localStorage.setItem('lc_user', JSON.stringify(u)) : localStorage.removeItem('lc_user');
+    } catch {}
     setUser(u);
     if (u?.display_mode) {
       setMode(displayModeToUi(u.display_mode));
@@ -145,10 +159,6 @@ export default function App() {
     if (u?.lang) {
       setSettings((s) => ({ ...s, lang: u.lang.toUpperCase() }));
     }
-    try {
-      localStorage.setItem('lc_token', token || '');
-      remember ? localStorage.setItem('lc_user', JSON.stringify(u)) : localStorage.removeItem('lc_user');
-    } catch {}
   };
 
   const logout = useCallback(() => {
@@ -158,6 +168,7 @@ export default function App() {
     setMessages([]);
     setRoomId(null);
     setView('chat');
+    setAuthView('landing');
     try {
       localStorage.removeItem('lc_user');
       localStorage.removeItem('lc_token');
@@ -170,24 +181,29 @@ export default function App() {
 
   // Load real conversations from GET /conversations
   const loadConversations = useCallback(async () => {
-    if (!user) return;
+    const currentUser = userRef.current;
+    if (!userId || !currentUser) return;
     try {
       const list = await api.getConversations();
-      const mapped = Array.isArray(list) ? list.map((c) => mapConversationToRoom(c, user)) : [];
+      const mapped = Array.isArray(list) ? list.map((c) => mapConversationToRoom(c, currentUser)) : [];
       setRooms(mapped);
       setRoomId((prev) => (prev && mapped.some((r) => r.id === prev) ? prev : mapped[0]?.id || null));
     } catch (err) {
+      if (err?.status === 401) {
+        logout();
+        return;
+      }
       toast(err?.message || 'Không tải được danh sách phòng chat.');
     }
-  }, [user, toast]);
+  }, [userId, toast, logout]);
 
   useEffect(() => {
     loadConversations();
   }, [loadConversations]);
 
-  // Load real glossary entries from GET /admin/glossary for ADMIN
+  // Load real glossary entries from GET /glossary for all authenticated members
   const loadGlossary = useCallback(async () => {
-    if (!user || user.role !== 'admin') return;
+    if (!userId) return;
     try {
       const list = await api.glossary.list();
       const mapped = (Array.isArray(list) ? list : []).map((entry) => {
@@ -203,9 +219,9 @@ export default function App() {
       });
       setGlossary(mapped);
     } catch (err) {
-      toast(err?.message || 'Không tải được danh sách từ điển Glossary.');
+      toast(err?.message || 'Không tải được danh sách từ điển.');
     }
-  }, [user, toast]);
+  }, [userId, toast]);
 
   useEffect(() => {
     loadGlossary();
@@ -213,13 +229,14 @@ export default function App() {
 
   // Load real message history from GET /conversations/:id/messages whenever roomId changes
   useEffect(() => {
-    if (!user || !roomId) return;
+    const currentUser = userRef.current;
+    if (!userId || !currentUser || !roomId) return;
     let cancelled = false;
     api
       .getMessages(roomId)
       .then((list) => {
         if (cancelled) return;
-        const mapped = Array.isArray(list) ? list.map((m) => mapMessageFromApi(m, user)) : [];
+        const mapped = Array.isArray(list) ? list.map((m) => mapMessageFromApi(m, currentUser)) : [];
         setMessages((prev) => {
           const others = prev.filter((m) => m.roomId !== roomId);
           return [...others, ...mapped];
@@ -231,7 +248,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [user, roomId, toast]);
+  }, [userId, roomId, toast]);
 
   const handleCreateRoom = async (payload) => {
     const created = await api.createConversation(payload);
@@ -248,28 +265,29 @@ export default function App() {
 
   useEffect(() => {
     activeRoomRef.current = roomId;
-    if (user && roomId) {
+    if (userId && roomId) {
       joinSocketConversation(roomId);
     }
-  }, [user, roomId]);
+  }, [userId, roomId]);
 
   // WebSocket realtime (/ws/chat)
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     let hasConnectedOnce = false;
     return connectSocket({
       onConnect: () => {
+        const currentUser = userRef.current;
         const activeId = activeRoomRef.current;
         if (activeId) {
           const roomMsgs = messagesRef.current.filter((m) => m.roomId === activeId && m.createdAt);
           const lastCreatedAt = roomMsgs.length > 0 ? roomMsgs[roomMsgs.length - 1].createdAt : undefined;
           joinSocketConversation(activeId, lastCreatedAt);
-          if (hasConnectedOnce && lastCreatedAt) {
+          if (hasConnectedOnce && lastCreatedAt && currentUser) {
             api
               .getMessages(activeId, lastCreatedAt)
               .then((missed) => {
                 if (!Array.isArray(missed) || missed.length === 0) return;
-                const mapped = missed.map((m) => mapMessageFromApi(m, user));
+                const mapped = missed.map((m) => mapMessageFromApi(m, currentUser));
                 setMessages((prev) => {
                   const existingIds = new Set(prev.map((x) => x.id));
                   const fresh = mapped.filter((x) => !existingIds.has(x.id));
@@ -287,12 +305,13 @@ export default function App() {
         }
       },
       onMessageCreated: (payload) => {
-        const isMe = payload.sender?.id === user.id;
+        const currentUser = userRef.current;
+        const isMe = payload.sender?.id === currentUser?.id;
         const incoming = {
           id: payload.message_id,
           roomId: payload.conversation_id,
           sender: isMe
-            ? { id: 'me', name: user.name || 'Tôi' }
+            ? { id: 'me', name: currentUser?.name || 'Tôi' }
             : { id: payload.sender?.id || 'other', name: payload.sender?.display_name || 'Thành viên' },
           originalText: payload.content,
           originalLang: (payload.source_lang || 'und').toUpperCase(),
@@ -300,7 +319,7 @@ export default function App() {
           translationId: null,
           failed: false,
           aiOff: false,
-          lang: (user.lang || 'VI').toUpperCase(),
+          lang: (currentUser?.lang || 'VI').toUpperCase(),
           thread: payload.thread_id || null,
           time: formatTime(payload.created_at),
           createdAt: payload.created_at,
@@ -341,14 +360,9 @@ export default function App() {
             : m.translations,
         }));
       },
-      onClarificationChip: (payload) => {
-        patch(payload.message_id, {
-          clarify: {
-            id: payload.clarification_id,
-            question: payload.reason,
-            options: Array.isArray(payload.options) ? payload.options : [],
-          },
-        });
+      onClarificationChip: () => {
+        // Post-send yellow clarification box disabled per 2026-12-02 UX decision;
+        // ambiguity hints are shown pre-send while drafting in ChatArea.
       },
       onGatewayError: (err) => {
         toast(err?.message || 'Lỗi kết nối WebSocket.');
@@ -365,7 +379,7 @@ export default function App() {
         }
       },
     });
-  }, [user, toast, logout]);
+  }, [userId, toast, logout]);
 
   const send = (room, raw, replyTo, thread) => {
     const text = raw.trim();
@@ -539,7 +553,23 @@ export default function App() {
     setModal(null);
   };
 
-  if (!user) return <LoginScreen onLogin={login} />;
+  if (!user) {
+    if (authView === 'landing') {
+      return (
+        <LandingPage
+          onGoLogin={() => setAuthView('login')}
+          onGoRegister={() => setAuthView('register')}
+        />
+      );
+    }
+    return (
+      <LoginScreen
+        initialTab={authView}
+        onLogin={login}
+        onBackHome={() => setAuthView('landing')}
+      />
+    );
+  }
 
   if (user.needs_onboarding) {
     return (
@@ -567,6 +597,7 @@ export default function App() {
   }
 
   const room = rooms.find((r) => r.id === roomId) || null;
+  const ui = getUiStrings(settings?.lang || user?.lang);
 
   return (
     <AppCtx.Provider value={{ me: user, openProfile: (id) => setModal({ type: 'profile', id }) }}>
@@ -619,15 +650,15 @@ export default function App() {
             <div className="w-14 h-14 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center text-2xl mb-3">
               <i className="fa-regular fa-comments"></i>
             </div>
-            <h2 className="text-lg font-bold text-slate-800 mb-1">Chưa có phòng chat nào được chọn</h2>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">{ui.noRoomTitle}</h2>
             <p className="text-sm text-slate-500 mb-4 max-w-sm">
-              Tạo một phòng chat mới hoặc chọn phòng từ thanh bên trái để bắt đầu trò chuyện song ngữ.
+              {ui.noRoomDesc}
             </p>
             <button
               onClick={() => setModal({ type: 'create-room' })}
-              className="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm"
+              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm"
             >
-              + Tạo phòng chat mới
+              + {ui.createRoom}
             </button>
           </main>
         )}
@@ -662,9 +693,16 @@ export default function App() {
         )}
         {modal?.type === 'members' && modal.room && (
           <ManageMembersModal
-            room={modal.room}
-            onAddMember={api.addConversationMember}
-            onRemoveMember={api.removeConversationMember}
+            room={rooms.find((r) => r.id === modal.room.id) || modal.room}
+            currentUserId={user?.id}
+            onAddMember={async (convId, targetId) => {
+              await api.addConversationMember(convId, targetId);
+              await loadConversations();
+            }}
+            onRemoveMember={async (convId, targetId) => {
+              await api.removeConversationMember(convId, targetId);
+              await loadConversations();
+            }}
             onClose={() => setModal(null)}
           />
         )}

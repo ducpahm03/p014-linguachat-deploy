@@ -76,6 +76,22 @@ export class ConversationsService {
           })),
         },
       },
+      include: {
+        members: {
+          where: { left_at: null },
+          select: {
+            user_id: true,
+            member_role: true,
+            user: {
+              select: {
+                id: true,
+                display_name: true,
+                preferred_lang: true,
+              },
+            },
+          },
+        },
+      },
     });
   }
 
