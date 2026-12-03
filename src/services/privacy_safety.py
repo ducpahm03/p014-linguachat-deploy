@@ -34,11 +34,12 @@ _LETTER_RE = re.compile(r"[^\W\d_]", re.UNICODE)
 
 def is_non_linguistic(text: str) -> bool:
     """Return True if message has no natural language letters (only numbers, emojis, punctuation, or URLs)."""
-    if not text or not text.strip():
+    if not text:
         return True
-    without_urls = _URL_RE.sub("", text).strip()
-    if not without_urls:
-        return True
+    lower_probe = text[:2048].lower() if len(text) > 2048 else text.lower()
+    if "http://" not in lower_probe and "https://" not in lower_probe and "http" not in text.lower():
+        return not bool(_LETTER_RE.search(text))
+    without_urls = _URL_RE.sub("", text)
     return not bool(_LETTER_RE.search(without_urls))
 
 

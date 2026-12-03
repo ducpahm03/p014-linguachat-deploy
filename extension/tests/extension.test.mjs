@@ -6,16 +6,14 @@ import { fileURLToPath } from 'url';
 
 import { handleWritingAssistMessage, normalizeBackendError } from '../background.js';
 import {
-  isSupportedFloatingIconHost,
   extractContextForPage,
   resolveEffectiveTone,
   isSupportedFloatingIconHost,
   isLinguaChatWebApp,
-  isSupportedFloatingIconHost,
   applyTextToElement,
   detectUncertainPasswordSpans,
   createCopilotController,
-} from '../content.js';
+} from '../writing-copilot.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXT_DIR = path.resolve(__dirname, '..');
