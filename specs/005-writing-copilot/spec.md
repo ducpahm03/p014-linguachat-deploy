@@ -8,6 +8,9 @@
 
 ## Clarifications
 
+### Session 2026-12-02
+- **Q1 (`SC-001`..`SC-003` — AI Benchmark Suite)**: Tổ chức và chế độ chạy kịch bản Unit Test Benchmark AI? → **Chọn Phương án A (Mặc định)**: Tách hai chế độ trên cùng chuẩn ngưỡng Constitution §I–II — (1) bộ Unit Test Benchmark tất định tại `tests/benchmark/` (`BM-01`..`BM-06`, chạy `pytest` với mock LLM/độ trễ, `< 15s`, `$0` token cho CI) bao phủ cả Luồng 1, Luồng 2 và Writing Copilot Harness; kèm (2) bộ đánh giá định lượng thực nghiệm `eval/writing_copilot_eval.py` + `eval/datasets/writing_copilot_golden.json` (`T019`) xuất báo cáo Markdown nghiệm thu.
+
 ### Session 2026-11-30
 - **Q1 (`FR-010`)**: Cơ chế kích hoạt trợ lý trên Chrome Extension? → **Chọn A**: Chỉ chạy theo yêu cầu chủ động (bấm nút nổi hoặc phím tắt `Ctrl+Shift+G`), không tự gọi AI khi đang gõ.
 - **Q2 (`FR-011`)**: Phạm vi trang web mục tiêu cho Chrome Extension v1? → **Chọn A**: Hỗ trợ Adapter chuyên biệt cho Messenger, Zalo Web, Telegram Web, Gmail + chế độ dự phòng bôi đen cho mọi trang khác.

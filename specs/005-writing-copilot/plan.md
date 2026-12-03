@@ -70,9 +70,20 @@ src/                                     # [AI] Python FastAPI + LangGraph Harne
 ├── agents/writing_harness.py            # [MỚI] LangGraph Harness (1 Fast Pass + Conditional 1-Retry)
 └── api/internal_routes.py               # Thêm POST /internal/v1/writing-assist
 
-tests/                                   # [AI] Automated tests
+tests/                                   # [AI] Automated tests & Deterministic Unit Benchmarks ($0 token)
 ├── test_agents/test_writing_harness.py  # [MỚI] Unit test Harness + Verifier + 1-Retry + PII
-└── test_api/test_writing_assist_route.py # [MỚI] Route test X-Internal-Secret & schema
+├── test_api/test_writing_assist_route.py # [MỚI] Route test X-Internal-Secret & schema
+└── benchmark/                           # [MỚI] Bộ Unit Test Benchmark AI (BM-01..BM-06, < 15s CI)
+    ├── test_bm01_scorers_and_cost.py
+    ├── test_bm02_lang_detect_perf.py
+    ├── test_bm03_translation_sla_burst.py
+    ├── test_bm04_post_analysis_grounding.py
+    ├── test_bm05_writing_copilot_gates.py
+    └── test_bm06_pii_and_injection_safety.py
+
+eval/                                    # [AI] Quantitative Evaluation & Live/Fallback Benchmarks
+├── datasets/writing_copilot_golden.json # [MỚI] ≥ 20 câu SC-001 + ≥ 15 câu gõ trộn SC-002 + PII SC-003
+└── writing_copilot_eval.py              # [MỚI] Eval runner xuất eval/results/writing-copilot-report.md
 
 backend/                                 # [BE] NestJS Gateway
 ├── src/common/ai/ai-bridge.client.ts    # Thêm method writingAssist()
