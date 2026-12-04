@@ -42,7 +42,8 @@
     }
     if (platform === 'zalo') {
       return {
-        messages: '.card--text .text, .chat-message__content',
+        messages:
+          '#messageViewContainer .text, #messageViewContainer [data-id="txt_Msg"], #messageViewContainer [class*="text-message"] .text, .card--text .text, .chat-message__content',
         input: '#richInput, [contenteditable="true"], textarea',
       };
     }
@@ -54,7 +55,7 @@
     }
     if (platform === 'discord') {
       return {
-        messages: '[id^="message-content-"]',
+        messages: '[id^="message-content-"], ol[data-list-id="chat-messages"] [class*="messageContent_"]',
         input: '[data-slate-editor="true"][role="textbox"]',
       };
     }
@@ -141,19 +142,20 @@
     if (!node || node.querySelector('.lc-dual-row')) return null;
 
     const layout = options.layout || currentPrefs.layout || 'side-by-side';
+    const platform = options.platform || detectPlatform();
     const source = String(item.source || 'free_mt').toLowerCase();
     const engine = String(item.engine || 'FREE_MT').toUpperCase();
     const isVip = options.isVip !== undefined ? options.isVip : isVipActive();
 
     const row = document.createElement('div');
-    row.className = `lc-dual-row ${layout === 'stacked' ? 'layout-stacked' : 'layout-side-by-side'}`;
+    row.className = `lc-dual-row lc-platform-${platform} ${layout === 'stacked' ? 'layout-stacked' : 'layout-side-by-side'}`;
 
     const header = document.createElement('div');
     header.className = 'lc-dual-header';
 
     const badge = document.createElement('span');
     badge.className = `lc-source-badge lc-badge-${source}`;
-    badge.textContent = source === 'llm' ? 'AI' : engine;
+    badge.textContent = source === 'llm' ? 'AI' : source === 'free_mt' ? 'MT' : engine;
 
     const actions = document.createElement('span');
     actions.className = 'lc-dual-actions';
@@ -161,7 +163,7 @@
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'lc-action-btn';
-    editBtn.textContent = isVip ? 'Sửa HITL' : '🔒 AI / HITL';
+    editBtn.textContent = isVip ? '✎ Sửa' : '🔒 VIP';
     editBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!isVipActive()) {
@@ -236,7 +238,7 @@
 
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
-    saveBtn.className = 'lc-action-btn';
+    saveBtn.className = 'lc-action-btn lc-btn-save';
     saveBtn.textContent = 'Lưu (30p)';
     saveBtn.addEventListener('click', () => {
       const nextVal = input.value.trim();
@@ -281,7 +283,10 @@
       editor.remove();
     });
 
-    editor.append(input, ratingSelect, saveBtn, cancelBtn);
+    const btnRow = document.createElement('div');
+    btnRow.className = 'lc-hitl-btn-row';
+    btnRow.append(cancelBtn, saveBtn);
+    editor.append(input, ratingSelect, btnRow);
     row.appendChild(editor);
   }
 
@@ -325,9 +330,16 @@
 
     for (const node of nodes) {
       if (node.dataset.lcTrans || node.querySelector('.lc-dual-row')) continue;
-      if (node.closest('.reply, .quote, .lc-dual-row, [role="navigation"], [role="banner"], [role="complementary"]')) continue;
-      // Avoid duplicate translation on nested [dir="auto"] wrappers (e.g. Messenger bubbles)
+      if (
+        node.closest(
+          '.reply, .quote, .quote-banner, .quote-banner-content, .msg-item__quote, .pin-message, .chat-date, [class*="repliedMessage_"], [class*="repliedTextPreview_"], [class*="systemMessage_"], .lc-dual-row, [role="navigation"], [role="banner"], [role="complementary"]',
+        )
+      ) {
+        continue;
+      }
+      // Avoid duplicate translation on nested message containers (Messenger / Zalo / Discord)
       if (platform === 'messenger' && node.querySelector('[dir="auto"]')) continue;
+      if (platform === 'zalo' && node.querySelector('.text')) continue;
       if (node.parentElement?.closest('[data-lc-trans]')) continue;
       if (!isInViewport(node)) continue;
 
