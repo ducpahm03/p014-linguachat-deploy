@@ -767,15 +767,20 @@
     return new Promise((resolve) => {
       if (typeof chrome !== 'undefined' && chrome.storage?.local) {
         try {
-          chrome.storage.local.get(['lc_target_lang', 'lc_default_tone', 'lc_read_context'], (items) => {
+          chrome.storage.local.get(['prefs', 'lc_target_lang', 'lc_default_tone', 'lc_read_context'], (items) => {
             if (chrome.runtime?.lastError) {
               resolve({ target_lang: '', default_tone: 'fix_only', read_context: true });
               return;
             }
+            const prefs = items?.prefs || {};
+            const readCtx =
+              typeof prefs.read_context === 'boolean'
+                ? prefs.read_context
+                : items?.lc_read_context !== false;
             resolve({
-              target_lang: items?.lc_target_lang || '',
-              default_tone: items?.lc_default_tone || 'fix_only',
-              read_context: items?.lc_read_context !== false,
+              target_lang: items?.lc_target_lang || prefs.writing_target_lang || '',
+              default_tone: prefs.default_tone || items?.lc_default_tone || 'fix_only',
+              read_context: readCtx,
             });
           });
         } catch {
