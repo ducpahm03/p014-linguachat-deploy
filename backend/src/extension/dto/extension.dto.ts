@@ -30,10 +30,10 @@ export class ExtensionTranslateItemDto {
 }
 
 export class ExtensionTranslateBatchDto {
-  @ApiProperty({ enum: ['telegram', 'messenger', 'zalo', 'gmail', 'web'], example: 'telegram' })
+  @ApiProperty({ enum: ['telegram', 'messenger', 'zalo', 'gmail', 'discord', 'web'], example: 'telegram' })
   @IsString()
-  @IsIn(['telegram', 'messenger', 'zalo', 'gmail', 'web'])
-  platform: 'telegram' | 'messenger' | 'zalo' | 'gmail' | 'web';
+  @IsIn(['telegram', 'messenger', 'zalo', 'gmail', 'discord', 'web'])
+  platform: 'telegram' | 'messenger' | 'zalo' | 'gmail' | 'discord' | 'web';
 
   @ApiProperty({ example: 'tg-room-12345', maxLength: 128 })
   @IsString()
@@ -65,10 +65,10 @@ export class ExtensionTranslateBatchDto {
 }
 
 export class ExtensionHitlOverrideDto {
-  @ApiProperty({ enum: ['telegram', 'messenger', 'zalo', 'gmail', 'web'], example: 'messenger' })
+  @ApiProperty({ enum: ['telegram', 'messenger', 'zalo', 'gmail', 'discord', 'web'], example: 'messenger' })
   @IsString()
-  @IsIn(['telegram', 'messenger', 'zalo', 'gmail', 'web'])
-  platform: 'telegram' | 'messenger' | 'zalo' | 'gmail' | 'web';
+  @IsIn(['telegram', 'messenger', 'zalo', 'gmail', 'discord', 'web'])
+  platform: 'telegram' | 'messenger' | 'zalo' | 'gmail' | 'discord' | 'web';
 
   @ApiProperty({ example: 'msg-room-7', maxLength: 128 })
   @IsString()

@@ -1,100 +1,158 @@
-/* LinguaChat Extension — Isolated Dual Translation & HITL Row Styles (003-chrome-extension) */
+/* LinguaChat Extension — Minimal Native Dual Translation & Hover HITL Pill (003-chrome-extension) */
+
+[data-lc-trans="done"] {
+  position: relative;
+}
 
 .lc-dual-container {
   position: relative;
 }
 
 .lc-dual-row {
-  margin-top: 6px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.06);
-  border-left: 3px solid #2563eb;
+  position: relative;
+  display: block;
+  margin-top: 5px;
+  padding: 5px 0 0 0;
+  border-top: 1px dashed rgba(128, 128, 128, 0.35);
+  border-top-color: color-mix(in srgb, currentColor 26%, transparent);
+  background: transparent;
   font-size: 0.92em;
   line-height: 1.42;
   color: inherit;
   word-break: break-word;
+  box-sizing: border-box;
 }
 
 .lc-dual-row.layout-side-by-side {
-  display: inline-block;
-  margin-left: 8px;
-  max-width: 100%;
-  vertical-align: top;
+  display: block;
+  width: 100%;
 }
 
 .lc-dual-row.layout-stacked {
   display: block;
   width: 100%;
-  box-sizing: border-box;
 }
 
+.lc-dual-text {
+  opacity: 0.88;
+}
+
+/* Discord-native Cách 1: Indented Blurple vertical bar, no full-width dashed line */
+.lc-dual-row.lc-platform-discord {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 3px;
+  margin-bottom: 2px;
+  padding: 1px 0 1px 9px;
+  border-top: none;
+  border-left: 2.5px solid #5865f2;
+  border-radius: 0;
+  font-size: 0.9em;
+  line-height: 1.38;
+}
+
+.lc-dual-row.lc-platform-discord .lc-dual-text {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.theme-light .lc-dual-row.lc-platform-discord .lc-dual-text {
+  color: #475569;
+}
+
+.lc-dual-row.lc-platform-discord > .lc-dual-header {
+  top: -21px;
+  left: 8px;
+  right: auto;
+}
+
+/* Floating compact pill — hidden while reading, shown ONLY on hover / focus */
 .lc-dual-header {
-  display: flex;
+  position: absolute;
+  top: -22px;
+  right: 0;
+  z-index: 10;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 3px;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  opacity: 0.85;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.24);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+
+[data-lc-trans="done"]:hover .lc-dual-header,
+.lc-dual-row:hover > .lc-dual-header,
+.lc-dual-row:focus-within > .lc-dual-header {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .lc-source-badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
   font-size: 10px;
+  font-weight: 700;
   text-transform: uppercase;
-}
-
-.lc-badge-free_mt {
-  background: rgba(100, 116, 139, 0.16);
-  color: #334155;
+  letter-spacing: 0.03em;
+  color: #e2e8f0;
 }
 
 .lc-badge-llm,
 .lc-badge-ai {
-  background: rgba(37, 99, 235, 0.14);
-  color: #1d4ed8;
+  color: #93c5fd;
 }
 
 .lc-badge-cache {
-  background: rgba(16, 185, 129, 0.14);
-  color: #047857;
+  color: #6ee7b7;
 }
 
 .lc-badge-fallback {
-  background: rgba(245, 158, 11, 0.18);
-  color: #b45309;
+  color: #fcd34d;
 }
 
 .lc-badge-user_edit {
-  background: rgba(139, 92, 246, 0.16);
-  color: #6d28d9;
+  color: #c4b5fd;
+}
+
+.lc-badge-free_mt {
+  color: #cbd5e1;
 }
 
 .lc-dual-actions {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding-left: 5px;
+  border-left: 1px solid rgba(248, 250, 252, 0.22);
 }
 
 .lc-action-btn {
-  border: 1px solid rgba(100, 116, 139, 0.25);
-  background: rgba(255, 255, 255, 0.72);
-  color: #0f172a;
+  border: none;
+  background: transparent;
+  color: #f8fafc;
   border-radius: 4px;
-  padding: 1px 5px;
+  padding: 0 3px;
   font-size: 10px;
+  font-weight: 600;
   cursor: pointer;
+  line-height: 1.4;
 }
 
 .lc-action-btn:hover {
-  background: #ffffff;
-  border-color: #2563eb;
+  color: #60a5fa;
 }
 
 .lc-glossary-chips {
@@ -106,28 +164,72 @@
 
 .lc-glossary-chip {
   font-size: 10px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(37, 99, 235, 0.1);
-  color: #1e40af;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.12);
+  color: inherit;
+  opacity: 0.85;
 }
 
 .lc-hitl-editor {
   margin-top: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .lc-hitl-input {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid #93c5fd;
+  border: 1px solid #cbd5e1;
   border-radius: 6px;
-  padding: 4px 6px;
+  padding: 5px 7px;
   font-size: 12px;
   color: #0f172a;
   background: #ffffff;
+}
+
+.lc-hitl-input:focus {
+  outline: none;
+  border-color: #2563eb;
+}
+
+.lc-hitl-editor .lc-hitl-btn-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.lc-hitl-editor .lc-action-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.lc-hitl-editor .lc-action-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.lc-hitl-editor .lc-action-btn.lc-btn-save {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+.lc-hitl-editor .lc-action-btn.lc-btn-save:hover {
+  background: #1d4ed8;
+  color: #ffffff;
 }
 
 .lc-vip-toast {
