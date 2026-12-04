@@ -23,6 +23,7 @@
     if (hostname.includes('messenger.com') || hostname.includes('facebook.com')) return 'messenger';
     if (hostname.includes('zalo.me')) return 'zalo';
     if (hostname.includes('mail.google.com')) return 'gmail';
+    if (hostname.includes('discord.com')) return 'discord';
     return 'web';
   }
 
@@ -35,7 +36,7 @@
     }
     if (platform === 'messenger') {
       return {
-        messages: '[role="row"] [dir="auto"], div[data-scope="messages_table"] [dir="auto"]',
+        messages: '[role="main"] div[data-scope="messages_table"] [dir="auto"], [role="main"] [role="row"] [dir="auto"]',
         input: '[contenteditable="true"][role="textbox"]',
       };
     }
@@ -49,6 +50,12 @@
       return {
         messages: '.a3s.aiL',
         input: 'div[aria-label="Message Body"][contenteditable="true"], textarea',
+      };
+    }
+    if (platform === 'discord') {
+      return {
+        messages: '[id^="message-content-"]',
+        input: '[data-slate-editor="true"][role="textbox"]',
       };
     }
     return { messages: '', input: 'textarea, input[type="text"], [contenteditable="true"]' };
@@ -191,7 +198,11 @@
   }
 
   function openInlineHitlEditor(row, node, item) {
-    if (row.querySelector('.lc-hitl-editor')) return;
+    const existing = row.querySelector('.lc-hitl-editor');
+    if (existing) {
+      existing.remove();
+      return;
+    }
     const origText = extractPureText(node);
     const editor = document.createElement('div');
     editor.className = 'lc-hitl-editor';
@@ -200,6 +211,12 @@
     input.type = 'text';
     input.className = 'lc-hitl-input';
     input.value = item.text || '';
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        editor.remove();
+      }
+    });
 
     const ratingSelect = document.createElement('select');
     ratingSelect.className = 'lc-hitl-input';
@@ -255,7 +272,16 @@
       );
     });
 
-    editor.append(input, ratingSelect, saveBtn);
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'lc-action-btn';
+    cancelBtn.textContent = 'Hủy';
+    cancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      editor.remove();
+    });
+
+    editor.append(input, ratingSelect, saveBtn, cancelBtn);
     row.appendChild(editor);
   }
 
@@ -299,7 +325,10 @@
 
     for (const node of nodes) {
       if (node.dataset.lcTrans || node.querySelector('.lc-dual-row')) continue;
-      if (node.closest('.reply, .quote, .lc-dual-row')) continue;
+      if (node.closest('.reply, .quote, .lc-dual-row, [role="navigation"], [role="banner"], [role="complementary"]')) continue;
+      // Avoid duplicate translation on nested [dir="auto"] wrappers (e.g. Messenger bubbles)
+      if (platform === 'messenger' && node.querySelector('[dir="auto"]')) continue;
+      if (node.parentElement?.closest('[data-lc-trans]')) continue;
       if (!isInViewport(node)) continue;
 
       const rawText = extractPureText(node);
@@ -485,7 +514,7 @@
         if (data?.session) currentSession = { ...currentSession, ...data.session };
         if (data?.prefs) currentPrefs = { ...currentPrefs, ...data.prefs };
         if (isSiteEnabled()) scheduleScan(150);
-        mountFloatingCopilotButton();
+        // Writing Copilot floating icon & Ctrl+Shift+G are handled by writing-copilot.js
       });
 
       chrome.storage.onChanged?.addListener((changes) => {
@@ -493,11 +522,18 @@
           currentSession = { ...currentSession, ...changes.session.newValue };
         }
         if (changes.prefs?.newValue) {
+          const prevLang = currentPrefs.target_lang;
+          const prevTier = currentPrefs.translation_tier;
           currentPrefs = { ...currentPrefs, ...changes.prefs.newValue };
-          document.querySelectorAll('.lc-dual-row').forEach((el) => {
-            el.classList.toggle('layout-stacked', currentPrefs.layout === 'stacked');
-            el.classList.toggle('layout-side-by-side', currentPrefs.layout !== 'stacked');
-          });
+          if (currentPrefs.target_lang !== prevLang || currentPrefs.translation_tier !== prevTier) {
+            document.querySelectorAll('.lc-dual-row').forEach((el) => el.remove());
+            document.querySelectorAll('[data-lc-trans]').forEach((el) => delete el.dataset.lcTrans);
+          } else {
+            document.querySelectorAll('.lc-dual-row').forEach((el) => {
+              el.classList.toggle('layout-stacked', currentPrefs.layout === 'stacked');
+              el.classList.toggle('layout-side-by-side', currentPrefs.layout !== 'stacked');
+            });
+          }
           if (isSiteEnabled()) scheduleScan(100);
         }
       });
@@ -511,12 +547,6 @@
 
     if (typeof window !== 'undefined' && window.addEventListener) {
       window.addEventListener('scroll', () => scheduleScan(200), true);
-      window.addEventListener('keydown', (e) => {
-        if (e.ctrlKey && e.shiftKey && e.key.toUpperCase() === 'G') {
-          e.preventDefault();
-          openWritingCopilotPopover();
-        }
-      });
     }
 
     if (typeof MutationObserver !== 'undefined' && document.body && typeof module === 'undefined') {

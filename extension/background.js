@@ -298,6 +298,10 @@ async function handleMessage(request) {
     }
   }
 
+  if (request.type === 'LC_WRITING_ASSIST') {
+    return handleWritingAssistMessage(request.payload);
+  }
+
   if (request.type === 'WRITING_ASSIST') {
     const { session, prefs } = await getState();
     if (session.mode !== 'vip' || !session.access_token) {
@@ -348,6 +352,140 @@ async function handleMessage(request) {
   return { success: false, error: `Unknown message type: ${request.type}` };
 }
 
+function normalizeBackendError(status, payload = {}) {
+  const code = payload?.code;
+  if (status === 401 || code === 'UNAUTHORIZED') {
+    return {
+      status: 401,
+      code: 'UNAUTHORIZED',
+      message: payload?.message || 'Phiên đăng nhập hết hạn. Vui lòng đăng nhập LinguaChat qua Web hoặc Popup Extension.',
+    };
+  }
+  if (status === 403 && code === 'LOCKED') {
+    return {
+      status: 403,
+      code: 'LOCKED',
+      message: payload?.message || 'Tài khoản của bạn đã bị khóa (LOCKED). Vui lòng liên hệ Quản trị viên.',
+    };
+  }
+  if (status === 403) {
+    return {
+      status: 403,
+      code: code || 'FORBIDDEN',
+      message: payload?.message || 'Bạn không có quyền truy cập tính năng này.',
+    };
+  }
+  if (status === 402 || code === 'BUDGET_EXHAUSTED') {
+    return {
+      status: 402,
+      code: 'BUDGET_EXHAUSTED',
+      message: payload?.message || 'Ngân sách AI đã đạt giới hạn 50 USD. Không thể gọi thêm lượt AI trả phí.',
+    };
+  }
+  if (status === 429 || code === 'RATE_LIMIT') {
+    return {
+      status: 429,
+      code: 'RATE_LIMIT',
+      message: payload?.message || 'Bạn thao tác quá nhanh (tối đa 15 lượt/phút). Vui lòng chờ giây lát rồi thử lại.',
+    };
+  }
+  if (status === 503 || code === 'AI_UNAVAILABLE') {
+    return {
+      status: 503,
+      code: 'AI_UNAVAILABLE',
+      message: payload?.message || 'Dịch vụ trợ lý soạn thảo AI tạm thời không khả dụng. Câu nháp của bạn vẫn được giữ nguyên.',
+    };
+  }
+  return {
+    status: status || 500,
+    code: code || 'NETWORK_ERROR',
+    message: payload?.message || 'Không thể kết nối tới máy chủ LinguaChat. Câu nháp của bạn vẫn được giữ nguyên.',
+  };
+}
+
+async function handleWritingAssistMessage(requestPayload, deps = {}) {
+  const fetchFn = deps.fetchFn || globalThis.fetch;
+  let token = '';
+  let endpoint = 'http://localhost:3000/api/v1/ai/writing-assist';
+  let nativeLang = requestPayload?.native_lang || 'vi';
+  let defaultTone = 'fix_only';
+
+  if (deps.getStorage) {
+    const storage = (await deps.getStorage()) || {};
+    token = storage.lc_token || storage.session?.access_token || '';
+    const baseUrl = String(storage.lc_backend_url || 'http://localhost:3000').replace(/\/+$/, '');
+    endpoint = baseUrl.endsWith('/api/v1') ? `${baseUrl}/ai/writing-assist` : `${baseUrl}/api/v1/ai/writing-assist`;
+    nativeLang = requestPayload?.native_lang || storage.lc_user?.preferred_lang || storage.session?.user?.preferred_lang || 'vi';
+    defaultTone = storage.lc_default_tone || storage.prefs?.default_tone || 'fix_only';
+  } else {
+    const { session, prefs } = await getState();
+    const legacy = await new Promise((resolve) => {
+      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+        chrome.storage.local.get(['lc_token', 'lc_backend_url', 'lc_user', 'lc_default_tone'], (items) => resolve(items || {}));
+      } else {
+        resolve({});
+      }
+    });
+    token = session?.access_token || legacy.lc_token || '';
+    const apiBase = String(session?.api_base_url || legacy.lc_backend_url || 'http://localhost:3000/api/v1').replace(/\/+$/, '');
+    endpoint = apiBase.endsWith('/api/v1') ? `${apiBase}/ai/writing-assist` : `${apiBase}/api/v1/ai/writing-assist`;
+    nativeLang = requestPayload?.native_lang || session?.user?.preferred_lang || legacy.lc_user?.preferred_lang || 'vi';
+    defaultTone = prefs?.default_tone || legacy.lc_default_tone || 'fix_only';
+  }
+
+  if (!token) {
+    return {
+      ok: false,
+      error: normalizeBackendError(401, {
+        code: 'UNAUTHORIZED',
+        message: 'Bạn chưa đăng nhập LinguaChat trên Extension. Hãy mở Popup Extension để đăng nhập qua Web.',
+      }),
+    };
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
+  try {
+    const res = await fetchFn(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      ...(controller ? { signal: controller.signal } : {}),
+      body: JSON.stringify({
+        text: requestPayload.text,
+        target_lang: requestPayload.target_lang,
+        tone: requestPayload.tone || defaultTone,
+        native_lang: nativeLang,
+        recent_messages: Array.isArray(requestPayload.recent_messages) ? requestPayload.recent_messages : [],
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (!deps.getStorage && (res.status === 401 || (res.status === 403 && data?.code === 'LOCKED'))) {
+        await downgradeToGuest(res.status === 403 ? 'LOCKED' : 'UNAUTHORIZED');
+      }
+      return { ok: false, error: normalizeBackendError(res.status, data) };
+    }
+    return { ok: true, data };
+  } catch (err) {
+    const isAbort = err?.name === 'AbortError';
+    return {
+      ok: false,
+      error: normalizeBackendError(isAbort ? 504 : 0, {
+        code: isAbort ? 'TIMEOUT' : 'NETWORK_ERROR',
+        message: isAbort
+          ? 'Yêu cầu tới máy chủ AI quá thời gian chờ (15s). Vui lòng thử lại.'
+          : 'Lỗi kết nối mạng tới LinguaChat Backend. Câu nháp của bạn vẫn được giữ nguyên.',
+      }),
+    };
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
 if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     handleMessage(request)
@@ -372,5 +510,7 @@ if (typeof module !== 'undefined' && module.exports) {
     handleMessage,
     translateFreeChain,
     downgradeToGuest,
+    normalizeBackendError,
+    handleWritingAssistMessage,
   };
 }

@@ -58,6 +58,24 @@ function restoreLocalMasks(text, maskMap) {
   return restored;
 }
 
+/**
+ * Giữ lại toàn bộ tag người dùng (@mention) từ câu nháp gốc nếu AI lỡ lược bỏ khi chuốt câu.
+ */
+export function preserveUserMentions(originalDraft, polishedText) {
+  if (!originalDraft || !polishedText) return polishedText;
+  const mentions = [];
+  // Bắt tag có dấu cách ở đầu câu (vd: "@Vũ japan ") hoặc tag liền (@John, @tanaka_ken)
+  const inlineMatches = originalDraft.match(/@[\p{L}\p{N}_.-]+/gu) || [];
+  for (const m of inlineMatches) {
+    if (!mentions.includes(m)) mentions.push(m);
+  }
+  if (mentions.length === 0) return polishedText;
+
+  const missing = mentions.filter((m) => !polishedText.toLowerCase().includes(m.toLowerCase()));
+  if (missing.length === 0) return polishedText;
+  return `${missing.join(' ')} ${polishedText}`.trim();
+}
+
 export default function WritingAssistPopover({
   isOpen,
   draftText = '',
@@ -179,16 +197,19 @@ export default function WritingAssistPopover({
       // Nếu đã có request mới hơn thì bỏ qua kết quả cũ
       if (reqId !== requestSeqRef.current) return;
 
-      // Khôi phục vùng mật khẩu đã che cục bộ (nếu có)
+      // Khôi phục vùng mật khẩu đã che cục bộ (nếu có) và giữ nguyên @mention từ câu nháp gốc
       const restoredResult = {
         ...data,
-        corrected_text: restoreLocalMasks(data.corrected_text, maskMap),
+        corrected_text: preserveUserMentions(trimmed, restoreLocalMasks(data.corrected_text, maskMap)),
         back_translation: data.back_translation
           ? restoreLocalMasks(data.back_translation, maskMap)
           : null,
         variants: data.variants
           ? Object.fromEntries(
-              Object.entries(data.variants).map(([k, v]) => [k, restoreLocalMasks(v, maskMap)]),
+              Object.entries(data.variants).map(([k, v]) => [
+                k,
+                preserveUserMentions(trimmed, restoreLocalMasks(v, maskMap)),
+              ]),
             )
           : {},
       };
