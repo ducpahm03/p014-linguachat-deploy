@@ -23,6 +23,7 @@
     if (hostname.includes('messenger.com') || hostname.includes('facebook.com')) return 'messenger';
     if (hostname.includes('zalo.me')) return 'zalo';
     if (hostname.includes('mail.google.com')) return 'gmail';
+    if (hostname.includes('discord.com')) return 'discord';
     return 'web';
   }
 
@@ -35,13 +36,14 @@
     }
     if (platform === 'messenger') {
       return {
-        messages: '[role="row"] [dir="auto"], div[data-scope="messages_table"] [dir="auto"]',
+        messages: '[role="main"] div[data-scope="messages_table"] [dir="auto"], [role="main"] [role="row"] [dir="auto"]',
         input: '[contenteditable="true"][role="textbox"]',
       };
     }
     if (platform === 'zalo') {
       return {
-        messages: '.card--text .text, .chat-message__content',
+        messages:
+          '#messageViewContainer .text, #messageViewContainer [data-id="txt_Msg"], #messageViewContainer [class*="text-message"] .text, .card--text .text, .chat-message__content',
         input: '#richInput, [contenteditable="true"], textarea',
       };
     }
@@ -49,6 +51,12 @@
       return {
         messages: '.a3s.aiL',
         input: 'div[aria-label="Message Body"][contenteditable="true"], textarea',
+      };
+    }
+    if (platform === 'discord') {
+      return {
+        messages: '[id^="message-content-"], ol[data-list-id="chat-messages"] [class*="messageContent_"]',
+        input: '[data-slate-editor="true"][role="textbox"]',
       };
     }
     return { messages: '', input: 'textarea, input[type="text"], [contenteditable="true"]' };
@@ -134,19 +142,20 @@
     if (!node || node.querySelector('.lc-dual-row')) return null;
 
     const layout = options.layout || currentPrefs.layout || 'side-by-side';
+    const platform = options.platform || detectPlatform();
     const source = String(item.source || 'free_mt').toLowerCase();
     const engine = String(item.engine || 'FREE_MT').toUpperCase();
     const isVip = options.isVip !== undefined ? options.isVip : isVipActive();
 
     const row = document.createElement('div');
-    row.className = `lc-dual-row ${layout === 'stacked' ? 'layout-stacked' : 'layout-side-by-side'}`;
+    row.className = `lc-dual-row lc-platform-${platform} ${layout === 'stacked' ? 'layout-stacked' : 'layout-side-by-side'}`;
 
     const header = document.createElement('div');
     header.className = 'lc-dual-header';
 
     const badge = document.createElement('span');
     badge.className = `lc-source-badge lc-badge-${source}`;
-    badge.textContent = source === 'llm' ? 'AI' : engine;
+    badge.textContent = source === 'llm' ? 'AI' : source === 'free_mt' ? 'MT' : engine;
 
     const actions = document.createElement('span');
     actions.className = 'lc-dual-actions';
@@ -154,7 +163,7 @@
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'lc-action-btn';
-    editBtn.textContent = isVip ? 'Sửa HITL' : '🔒 AI / HITL';
+    editBtn.textContent = isVip ? '✎ Sửa' : '🔒 VIP';
     editBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!isVipActive()) {
@@ -191,7 +200,11 @@
   }
 
   function openInlineHitlEditor(row, node, item) {
-    if (row.querySelector('.lc-hitl-editor')) return;
+    const existing = row.querySelector('.lc-hitl-editor');
+    if (existing) {
+      existing.remove();
+      return;
+    }
     const origText = extractPureText(node);
     const editor = document.createElement('div');
     editor.className = 'lc-hitl-editor';
@@ -200,6 +213,12 @@
     input.type = 'text';
     input.className = 'lc-hitl-input';
     input.value = item.text || '';
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        editor.remove();
+      }
+    });
 
     const ratingSelect = document.createElement('select');
     ratingSelect.className = 'lc-hitl-input';
@@ -219,7 +238,7 @@
 
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
-    saveBtn.className = 'lc-action-btn';
+    saveBtn.className = 'lc-action-btn lc-btn-save';
     saveBtn.textContent = 'Lưu (30p)';
     saveBtn.addEventListener('click', () => {
       const nextVal = input.value.trim();
@@ -255,7 +274,19 @@
       );
     });
 
-    editor.append(input, ratingSelect, saveBtn);
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'lc-action-btn';
+    cancelBtn.textContent = 'Hủy';
+    cancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      editor.remove();
+    });
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'lc-hitl-btn-row';
+    btnRow.append(cancelBtn, saveBtn);
+    editor.append(input, ratingSelect, btnRow);
     row.appendChild(editor);
   }
 
@@ -299,7 +330,17 @@
 
     for (const node of nodes) {
       if (node.dataset.lcTrans || node.querySelector('.lc-dual-row')) continue;
-      if (node.closest('.reply, .quote, .lc-dual-row')) continue;
+      if (
+        node.closest(
+          '.reply, .quote, .quote-banner, .quote-banner-content, .msg-item__quote, .pin-message, .chat-date, [class*="repliedMessage_"], [class*="repliedTextPreview_"], [class*="systemMessage_"], .lc-dual-row, [role="navigation"], [role="banner"], [role="complementary"]',
+        )
+      ) {
+        continue;
+      }
+      // Avoid duplicate translation on nested message containers (Messenger / Zalo / Discord)
+      if (platform === 'messenger' && node.querySelector('[dir="auto"]')) continue;
+      if (platform === 'zalo' && node.querySelector('.text')) continue;
+      if (node.parentElement?.closest('[data-lc-trans]')) continue;
       if (!isInViewport(node)) continue;
 
       const rawText = extractPureText(node);
@@ -485,7 +526,7 @@
         if (data?.session) currentSession = { ...currentSession, ...data.session };
         if (data?.prefs) currentPrefs = { ...currentPrefs, ...data.prefs };
         if (isSiteEnabled()) scheduleScan(150);
-        mountFloatingCopilotButton();
+        // Writing Copilot floating icon & Ctrl+Shift+G are handled by writing-copilot.js
       });
 
       chrome.storage.onChanged?.addListener((changes) => {
@@ -493,11 +534,18 @@
           currentSession = { ...currentSession, ...changes.session.newValue };
         }
         if (changes.prefs?.newValue) {
+          const prevLang = currentPrefs.target_lang;
+          const prevTier = currentPrefs.translation_tier;
           currentPrefs = { ...currentPrefs, ...changes.prefs.newValue };
-          document.querySelectorAll('.lc-dual-row').forEach((el) => {
-            el.classList.toggle('layout-stacked', currentPrefs.layout === 'stacked');
-            el.classList.toggle('layout-side-by-side', currentPrefs.layout !== 'stacked');
-          });
+          if (currentPrefs.target_lang !== prevLang || currentPrefs.translation_tier !== prevTier) {
+            document.querySelectorAll('.lc-dual-row').forEach((el) => el.remove());
+            document.querySelectorAll('[data-lc-trans]').forEach((el) => delete el.dataset.lcTrans);
+          } else {
+            document.querySelectorAll('.lc-dual-row').forEach((el) => {
+              el.classList.toggle('layout-stacked', currentPrefs.layout === 'stacked');
+              el.classList.toggle('layout-side-by-side', currentPrefs.layout !== 'stacked');
+            });
+          }
           if (isSiteEnabled()) scheduleScan(100);
         }
       });
@@ -511,12 +559,6 @@
 
     if (typeof window !== 'undefined' && window.addEventListener) {
       window.addEventListener('scroll', () => scheduleScan(200), true);
-      window.addEventListener('keydown', (e) => {
-        if (e.ctrlKey && e.shiftKey && e.key.toUpperCase() === 'G') {
-          e.preventDefault();
-          openWritingCopilotPopover();
-        }
-      });
     }
 
     if (typeof MutationObserver !== 'undefined' && document.body && typeof module === 'undefined') {

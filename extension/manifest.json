@@ -12,9 +12,11 @@
     "https://webk.telegram.org/*",
     "https://webz.telegram.org/*",
     "https://www.messenger.com/*",
+    "https://messenger.com/*",
     "https://www.facebook.com/*",
     "https://chat.zalo.me/*",
     "https://mail.google.com/*",
+    "https://discord.com/*",
     "https://clients5.google.com/*",
     "https://translate.googleapis.com/*",
     "https://api.mymemory.translated.net/*",
@@ -44,11 +46,13 @@
         "https://webk.telegram.org/*",
         "https://webz.telegram.org/*",
         "https://www.messenger.com/*",
+        "https://messenger.com/*",
         "https://www.facebook.com/*",
         "https://chat.zalo.me/*",
-        "https://mail.google.com/*"
+        "https://mail.google.com/*",
+        "https://discord.com/*"
       ],
-      "js": ["content.js"],
+      "js": ["content.js", "writing-copilot.js"],
       "css": ["style.css"],
       "run_at": "document_end"
     }

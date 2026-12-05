@@ -49,25 +49,44 @@ logger = logging.getLogger("linguachat.graph")
 # ---------------------------------------------------------------------------
 # Fast multi-script + Vietnamese diacritic/slang language detector (< 5ms)
 # ---------------------------------------------------------------------------
+_RE_KO = re.compile(r"[\uac00-\ud7af]")
+_RE_JA_KANA = re.compile(r"[\u3040-\u309f\u30a0-\u30ff]")
+_RE_CJK = re.compile(r"[\u4e00-\u9fff]")
+_RE_JA_KANJI_HINT = re.compile(r"[のますでした書類確認同]")
+_RE_VI_DIACRITICS = re.compile(
+    r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]"
+)
+_RE_VI_SLANG = re.compile(
+    r"\b(chot|nha|nhe|giup|khong|dc|duoc|chua|anh|chi|em|cang|thue|coc|cuoc|xe)\b",
+    re.IGNORECASE,
+)
+_RE_DE_UMLAUT = re.compile(r"[äöüßÄÖÜ]")
+_RE_DE_WORDS = re.compile(
+    r"\b(ist|fertig|und|der|die|das|nicht|bitte|danke|schon|gut|mit|ein|eine|wir|sie|für|lieferung)\b",
+    re.IGNORECASE,
+)
+
+
+_RE_URL_STRIP = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
 def detect_language(text: str) -> str:
     if is_non_linguistic(text):
         return "und"
-    if re.search(r"[\uac00-\ud7af]", text):
+    sample = _RE_URL_STRIP.sub("", text)[:600] if ("http" in text or "HTTP" in text) else text[:600]
+    if _RE_KO.search(sample):
         return "ko"
-    if re.search(r"[\u3040-\u309f\u30a0-\u30ff]", text):
+    if _RE_JA_KANA.search(sample):
         return "ja"
-    if re.search(r"[\u4e00-\u9fff]", text):
-        if re.search(r"[のますでした書類確認同]", text):
+    if _RE_CJK.search(sample):
+        if _RE_JA_KANJI_HINT.search(sample):
             return "ja"
         return "zh"
-    vi_diacritics = r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]"
-    if re.search(vi_diacritics, text):
+    if _RE_VI_DIACRITICS.search(sample):
         return "vi"
-    vi_slang = r"\b(chot|nha|nhe|giup|khong|dc|duoc|chua|anh|chi|em|cang|thue|coc|cuoc|xe)\b"
-    if re.search(vi_slang, text, re.IGNORECASE):
+    if _RE_VI_SLANG.search(sample):
         return "vi"
-    de_words = r"\b(ist|fertig|und|der|die|das|nicht|bitte|danke|schon|gut|mit|ein|eine|wir|sie|für|lieferung)\b"
-    if re.search(r"[äöüßÄÖÜ]", text) or re.search(de_words, text, re.IGNORECASE):
+    if _RE_DE_UMLAUT.search(sample) or _RE_DE_WORDS.search(sample):
         return "de"
     return "en"
 
@@ -122,12 +141,63 @@ def build_translation_graph(
         filtered_targets = list(
             dict.fromkeys(lang.lower() for lang in event.target_langs if lang and lang.lower() != detected)
         )
+        if not filtered_targets:
+            return {
+                "masked_text": masked_text,
+                "pii_map": pii_map,
+                "safety_warning": safety_warning,
+                "detected_lang": detected,
+                "target_langs": [],
+                "translations": [],
+                "failed_langs": [],
+            }
+
+        # Fast-path HITL Redis/in-memory check (< 10ms per Constitution §I)
+        t_hitl = time.perf_counter()
+        hitl_results = await asyncio.gather(
+            *(
+                bridge_store.get_hitl_override(
+                    conversation_id=event.room_id,
+                    source_lang=detected,
+                    target_lang=tgt,
+                    original_text=raw,
+                )
+                for tgt in filtered_targets
+            )
+        )
+        hitl_overrides = {tgt: txt for tgt, txt in zip(filtered_targets, hitl_results, strict=False) if txt}
+        if len(hitl_overrides) == len(filtered_targets):
+            hitl_lat = max(1, int((time.perf_counter() - t_hitl) * 1000))
+            return {
+                "masked_text": masked_text,
+                "pii_map": pii_map,
+                "safety_warning": safety_warning,
+                "detected_lang": detected,
+                "target_langs": [],
+                "hitl_overrides": hitl_overrides,
+                "translations": [
+                    UnifiedTranslationItem(
+                        target_lang=tgt,
+                        translated_text=hitl_overrides[tgt],
+                        engine="USER_EDIT",
+                        source="user_edit",
+                        model_name=None,
+                        latency_ms=hitl_lat,
+                        status="OK",
+                        glossary_term_ids=[],
+                    )
+                    for tgt in filtered_targets
+                ],
+                "failed_langs": [],
+            }
+
         return {
             "masked_text": masked_text,
             "pii_map": pii_map,
             "safety_warning": safety_warning,
             "detected_lang": detected,
             "target_langs": filtered_targets,
+            "hitl_overrides": hitl_overrides,
             "translations": [],
             "failed_langs": [],
         }
@@ -142,28 +212,20 @@ def build_translation_graph(
         detected = state["detected_lang"]
         targets = state.get("target_langs", [])
         glossary_by_lang: dict[str, list[dict[str, str]]] = {}
-        hitl_overrides: dict[str, str] = {}
+        hitl_overrides: dict[str, str] = dict(state.get("hitl_overrides") or {})
 
-        async def _fetch(tgt: str) -> tuple[str, str | None, list[dict[str, str]]]:
-            hitl_text = await bridge_store.get_hitl_override(
-                conversation_id=event.room_id,
-                source_lang=detected,
-                target_lang=tgt,
-                original_text=event.raw_content,
-            )
-            if hitl_text:
-                return tgt, hitl_text, []
+        async def _fetch(tgt: str) -> tuple[str, list[dict[str, str]]]:
+            if tgt in hitl_overrides:
+                return tgt, []
             terms = await bridge_store.retrieve_glossary_terms(
                 text=event.raw_content,
                 source_lang=detected,
                 target_lang=tgt,
             )
-            return tgt, None, terms
+            return tgt, terms
 
         pairs = await asyncio.gather(*(_fetch(t) for t in targets))
-        for tgt, hitl_text, terms in pairs:
-            if hitl_text:
-                hitl_overrides[tgt] = hitl_text
+        for tgt, terms in pairs:
             glossary_by_lang[tgt] = terms
         return {"glossary_by_lang": glossary_by_lang, "hitl_overrides": hitl_overrides}
 
