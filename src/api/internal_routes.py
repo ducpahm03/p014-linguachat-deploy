@@ -4,6 +4,7 @@ Implements specs/002-webapp-mvp/contracts/ai-bridge.md:
 - POST /internal/v1/process-message
 - POST /internal/v1/hitl-override
 - POST /internal/v1/glossary/embed
+- POST /internal/v1/translate-image (specs/007-image-translation/contracts/ai-bridge-image.md)
 All protected by X-Internal-Secret header validation.
 """
 
@@ -14,6 +15,7 @@ import secrets
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
 
+from src.agents.image_translation_graph import translate_image
 from src.agents.translation_graph import run_post_analysis_and_callback, run_realtime_translation
 from src.agents.writing_harness import run_writing_assist
 from src.config import get_settings
@@ -27,7 +29,9 @@ from src.models.bridge_schemas import (
     UnifiedMessageEvent,
     UnifiedTranslationResult,
 )
+from src.models.image_schemas import ImageError, ImageTranslateRequest, InternalImageTranslationResponse
 from src.services.bridge_store import bridge_store
+from src.services.ocr import OcrUnavailableError
 from src.services.translation_llm import generate_embedding_1536
 
 logger = logging.getLogger("linguachat.internal_api")
@@ -105,3 +109,22 @@ async def embed_glossary_term(payload: GlossaryEmbedRequest) -> GlossaryEmbedRes
 async def writing_assist(event: InternalWritingAssistRequest) -> InternalWritingAssistResponse:
     """005-writing-copilot Harness Agent endpoint (UnifiedMessageEvent -> UnifiedTranslationResult)."""
     return await run_writing_assist(event)
+
+
+@internal_router.post(
+    "/translate-image",
+    response_model=InternalImageTranslationResponse,
+    dependencies=[Depends(verify_internal_secret)],
+)
+async def translate_image_route(req: ImageTranslateRequest) -> InternalImageTranslationResponse:
+    """OCR + translate text blocks of an image (007). LLM/MT errors never surface as 500."""
+    try:
+        return await translate_image(req)
+    except ImageError as exc:
+        raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+    except OcrUnavailableError as exc:
+        logger.warning("translate-image: OCR unavailable (%s)", exc.message)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "OCR_UNAVAILABLE", "message": exc.message},
+        ) from exc

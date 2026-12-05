@@ -14,6 +14,11 @@ WORKDIR /app
 # Copy installed packages into /usr/local so non-root appuser can access binaries and site-packages
 COPY --from=builder /install /usr/local
 
+# 007-image-translation: Tesseract OCR engine + language packs (research.md R1, R14)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie tesseract-ocr-jpn \
+    && rm -rf /var/lib/apt/lists/*
+
 # Security: run as non-root user
 RUN useradd -m appuser
 

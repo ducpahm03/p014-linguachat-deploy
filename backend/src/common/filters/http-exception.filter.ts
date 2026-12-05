@@ -19,6 +19,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     let statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
     let code = 'INTERNAL_SERVER_ERROR';
     let message = 'Đã xảy ra lỗi hệ thống.';
+    let retryAfterSeconds: number | undefined;
 
     if (exception instanceof HttpException) {
       statusCode = exception.getStatus();
@@ -38,16 +39,25 @@ export class HttpExceptionFilter implements ExceptionFilter {
         } else if (typeof record.message === 'string') {
           message = record.message;
         }
+        // 007-image-translation: 429 RATE_LIMITED mang theo thời gian chờ (image-translation-api.md)
+        if (typeof record.retry_after_seconds === 'number' && Number.isFinite(record.retry_after_seconds)) {
+          retryAfterSeconds = Math.max(0, Math.ceil(record.retry_after_seconds));
+        }
       }
     } else if (exception instanceof Error) {
       // Never log raw request bodies / sensitive tokens (Constitution §IV)
       this.logger.error(`Unhandled error: ${exception.message}`);
     }
 
+    if (retryAfterSeconds !== undefined && statusCode === HttpStatus.TOO_MANY_REQUESTS) {
+      response.setHeader('Retry-After', String(retryAfterSeconds));
+    }
+
     response.status(statusCode).json({
       statusCode,
       code,
       message,
+      ...(retryAfterSeconds !== undefined ? { retry_after_seconds: retryAfterSeconds } : {}),
     });
   }
 

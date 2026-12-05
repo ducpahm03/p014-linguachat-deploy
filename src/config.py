@@ -55,6 +55,18 @@ class Settings(BaseSettings):
     enable_external_mt_fallback: bool = True
     hitl_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
 
+    # 007-image-translation — OCR & image limits (specs/007-image-translation)
+    # Batch LLM translation reuses llm_timeout_seconds (1.5s, constitution §II).
+    ocr_engine: Literal["auto", "tesseract", "fixture", "none"] = "auto"
+    tesseract_cmd: str = "tesseract"
+    image_ocr_timeout_seconds: float = Field(default=2.5, ge=0.5, le=10.0)
+    image_max_side_px: int = Field(default=2000, ge=500, le=4096)
+    image_max_pixels: int = 40_000_000
+    image_max_bytes: int = 5_242_880  # FR-019: 5 MB
+    image_max_blocks: int = 50  # FR-019
+    image_low_confidence: float = 0.6  # FR-019
+    image_fixture_path: str = "eval/datasets/image_translation/ground_truth.yaml"
+
 
 @lru_cache
 def get_settings() -> Settings:
