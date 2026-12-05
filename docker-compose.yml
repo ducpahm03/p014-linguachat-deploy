@@ -50,6 +50,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-linguachat}:${POSTGRES_PASSWORD:-linguachat_dev_pass}@postgres:5432/${POSTGRES_DB:-linguachat}
       REDIS_URL: redis://redis:6379/0
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-linguachat_internal_dev_secret}
+      OCR_ENGINE: ${OCR_ENGINE:-auto}
     volumes:
       - ./data:/app/data
     depends_on:

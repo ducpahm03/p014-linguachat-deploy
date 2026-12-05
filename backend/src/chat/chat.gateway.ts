@@ -30,6 +30,23 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_MESSAGE_CHARS = 5000;
 const SEND_RATE_LIMIT_PER_MINUTE = 30; // FR-002
 
+export interface TranslateAfterSaveParams {
+  conversationId: string;
+  messageId: string;
+  text: string;
+  sourceLang: string;
+  sender: { id: string; display_name: string };
+  /** Text messages store the detected language; image captions keep source_lang null (007 data-model §1.3). */
+  persistDetectedLang: boolean;
+  onError?: (error: { code: string; message: string }) => void;
+}
+
+export interface ImageMessageAttachmentInfo {
+  mime_type: string;
+  width: number | null;
+  height: number | null;
+}
+
 export interface SendMessagePayload {
   conversation_id: string;
   client_temp_id?: string;
@@ -216,7 +233,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     client.join(`conv:${payload.conversation_id}`);
   }
 
-  private checkSendRateLimit(userId: string): boolean {
+  /** Shared 30 msg/min/user send limit (FR-002) — also used by image uploads (007 T036). */
+  checkSendRateLimit(userId: string): boolean {
     const now = Date.now();
     const oneMinuteAgo = now - 60_000;
     const timestamps = (this.sendRateWindow.get(userId) ?? []).filter((t) => t > oneMinuteAgo);
@@ -331,23 +349,41 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
 
-    await this.redis.pushRecentMessage(payload.conversation_id, trimmed);
+    await this.translateAfterSave({
+      conversationId: payload.conversation_id,
+      messageId: savedMessage.id,
+      text: trimmed,
+      sourceLang: initialSourceLang!,
+      sender: { id: user.id, display_name: user.display_name },
+      persistDetectedLang: true,
+      onError: (error) => client.emit('error_event', error),
+    });
+  }
+
+  /**
+   * "Translate after save" pipeline shared by text messages and image captions (007 T037):
+   * HITL override → semantic cache → budget gate → AI bridge → persist + emit message_translated.
+   */
+  async translateAfterSave(params: TranslateAfterSaveParams): Promise<void> {
+    const { conversationId, messageId, text, sourceLang, sender, persistDetectedLang, onError } = params;
+
+    await this.redis.pushRecentMessage(conversationId, text);
 
     const activeMembers = await this.prisma.conversationMember.findMany({
-      where: { conversation_id: payload.conversation_id, left_at: null },
+      where: { conversation_id: conversationId, left_at: null },
       include: { user: { select: { id: true, preferred_lang: true } } },
     });
 
     // Map recipients' target languages (fallback to 'en' if language was disabled per FR-012)
     const recipientsByLang = new Map<string, string[]>();
     for (const member of activeMembers) {
-      if (member.user.id === user.id) continue;
+      if (member.user.id === sender.id) continue;
       let targetLang = member.user.preferred_lang || 'en';
       const langRow = await this.prisma.language.findUnique({ where: { code: targetLang } });
       if (!langRow || !langRow.is_enabled) {
         targetLang = 'en';
       }
-      if (targetLang === initialSourceLang) continue;
+      if (targetLang === sourceLang) continue;
       if (!recipientsByLang.has(targetLang)) {
         recipientsByLang.set(targetLang, []);
       }
@@ -364,16 +400,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     for (const [targetLang, recipientIds] of recipientsByLang.entries()) {
       const startedAt = Date.now();
       const hitl = await this.redis.getHitlOverride(
-        payload.conversation_id,
-        initialSourceLang!,
+        conversationId,
+        sourceLang,
         targetLang,
-        trimmed,
+        text,
       );
 
       if (hitl) {
         const trans = await this.prisma.translation.create({
           data: {
-            message_id: savedMessage.id,
+            message_id: messageId,
             target_lang: targetLang,
             translated_text: hitl.translated_text,
             engine: TranslationEngine.USER_EDIT,
@@ -384,9 +420,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           },
         });
         this.emitTranslationToUsers(recipientIds, {
-          message_id: savedMessage.id,
+          message_id: messageId,
           translation_id: trans.id,
-          conversation_id: payload.conversation_id,
+          conversation_id: conversationId,
           target_lang: targetLang,
           translated_text: hitl.translated_text,
           engine: 'USER_EDIT',
@@ -400,11 +436,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         continue;
       }
 
-      const cached = await this.redis.getTranslationCache(initialSourceLang!, targetLang, trimmed);
+      const cached = await this.redis.getTranslationCache(sourceLang, targetLang, text);
       if (cached) {
         const trans = await this.prisma.translation.create({
           data: {
-            message_id: savedMessage.id,
+            message_id: messageId,
             target_lang: targetLang,
             translated_text: cached.translated_text,
             engine: TranslationEngine.CACHE,
@@ -416,9 +452,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           },
         });
         this.emitTranslationToUsers(recipientIds, {
-          message_id: savedMessage.id,
+          message_id: messageId,
           translation_id: trans.id,
-          conversation_id: payload.conversation_id,
+          conversation_id: conversationId,
           target_lang: targetLang,
           translated_text: cached.translated_text,
           engine: 'CACHE',
@@ -447,11 +483,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         err instanceof HttpException
           ? ((err.getResponse() as any)?.message ?? 'Ngân sách AI đã hết.')
           : 'Ngân sách AI đã hết.';
-      client.emit('error_event', { code: 'BUDGET_EXHAUSTED', message: msg });
+      onError?.({ code: 'BUDGET_EXHAUSTED', message: msg });
       for (const targetLang of cacheMissLangs) {
         const failed = await this.prisma.translation.create({
           data: {
-            message_id: savedMessage.id,
+            message_id: messageId,
             target_lang: targetLang,
             translated_text: null,
             engine: TranslationEngine.LLM,
@@ -459,9 +495,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           },
         });
         this.emitTranslationToUsers(recipientsByLang.get(targetLang) ?? [], {
-          message_id: savedMessage.id,
+          message_id: messageId,
           translation_id: failed.id,
-          conversation_id: payload.conversation_id,
+          conversation_id: conversationId,
           target_lang: targetLang,
           translated_text: null,
           engine: 'LLM',
@@ -478,7 +514,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     // 3. Call Python AI Service (Luồng 1 Fast Path)
     const contextSize = await this.getContextSize();
-    const recentMessages = await this.redis.getRecentMessages(payload.conversation_id, contextSize);
+    const recentMessages = await this.redis.getRecentMessages(conversationId, contextSize);
     const callbackUrl = this.configService.get<string>(
       'AI_CALLBACK_URL',
       'http://localhost:3000/internal/v1/ai-post-analysis',
@@ -488,21 +524,21 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const aiRes = await this.aiBridge.processMessage({
         platform: 'webapp',
         trigger_mode: 'webapp_chat',
-        room_id: payload.conversation_id,
-        message_id: savedMessage.id,
-        sender_id: user.id,
-        sender_name: user.display_name,
+        room_id: conversationId,
+        message_id: messageId,
+        sender_id: sender.id,
+        sender_name: sender.display_name,
         input_type: 'text',
-        raw_content: trimmed,
+        raw_content: text,
         target_langs: cacheMissLangs,
         recent_messages: recentMessages,
         callback_url: callbackUrl,
       });
 
-      const detectedLang = aiRes.detected_lang || initialSourceLang || 'und';
-      if (detectedLang !== 'und' && detectedLang !== initialSourceLang) {
+      const detectedLang = aiRes.detected_lang || sourceLang || 'und';
+      if (persistDetectedLang && detectedLang !== 'und' && detectedLang !== sourceLang) {
         await this.prisma.message.update({
-          where: { id: savedMessage.id },
+          where: { id: messageId },
           data: { source_lang: detectedLang },
         });
       }
@@ -510,7 +546,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       for (const item of aiRes.translations) {
         const trans = await this.prisma.translation.create({
           data: {
-            message_id: savedMessage.id,
+            message_id: messageId,
             target_lang: item.target_lang,
             translated_text: item.translated_text,
             engine: item.engine as TranslationEngine,
@@ -525,7 +561,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (item.usage) {
           await this.prisma.llmUsageLog.create({
             data: {
-              message_id: savedMessage.id,
+              message_id: messageId,
               task: LlmTask.TRANSLATE,
               provider: item.usage.provider,
               model: item.model_name ?? 'unknown',
@@ -539,7 +575,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         }
 
         if (item.status === 'OK' && item.translated_text) {
-          await this.redis.setTranslationCache(detectedLang, item.target_lang, trimmed, {
+          await this.redis.setTranslationCache(detectedLang, item.target_lang, text, {
             translated_text: item.translated_text,
             model_name: item.model_name,
             engine: item.engine === 'MT_FALLBACK' ? 'MT_FALLBACK' : 'LLM',
@@ -552,9 +588,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           item.source ?? (item.engine === 'MT_FALLBACK' ? 'fallback' : 'llm');
 
         this.emitTranslationToUsers(recipientsByLang.get(item.target_lang) ?? [], {
-          message_id: savedMessage.id,
+          message_id: messageId,
           translation_id: trans.id,
-          conversation_id: payload.conversation_id,
+          conversation_id: conversationId,
           target_lang: item.target_lang,
           translated_text: item.translated_text,
           engine: item.engine,
@@ -567,11 +603,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         });
       }
     } catch (error) {
-      this.logger.warn(`AI Bridge failure for message ${savedMessage.id}: ${(error as Error).message}`);
+      this.logger.warn(`AI Bridge failure for message ${messageId}: ${(error as Error).message}`);
       for (const targetLang of cacheMissLangs) {
         const failed = await this.prisma.translation.create({
           data: {
-            message_id: savedMessage.id,
+            message_id: messageId,
             target_lang: targetLang,
             translated_text: null,
             engine: TranslationEngine.MT_FALLBACK,
@@ -579,9 +615,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           },
         });
         this.emitTranslationToUsers(recipientsByLang.get(targetLang) ?? [], {
-          message_id: savedMessage.id,
+          message_id: messageId,
           translation_id: failed.id,
-          conversation_id: payload.conversation_id,
+          conversation_id: conversationId,
           target_lang: targetLang,
           translated_text: null,
           engine: 'MT_FALLBACK',
@@ -594,6 +630,45 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         });
       }
     }
+  }
+
+  /** Broadcast an IMAGE message (contracts/image-translation-api.md §1, websocket-events.md). */
+  emitImageMessage(
+    message: {
+      id: string;
+      conversation_id: string;
+      content: string;
+      reply_to_id: string | null;
+      thread_id?: string | null;
+      created_at: Date;
+    },
+    attachment: ImageMessageAttachmentInfo,
+    sender: { id: string; display_name: string },
+    clientTempId: string | null,
+  ) {
+    this.server?.to(`conv:${message.conversation_id}`).emit('message_created', {
+      client_temp_id: clientTempId,
+      message_id: message.id,
+      conversation_id: message.conversation_id,
+      sender: { id: sender.id, display_name: sender.display_name },
+      msg_type: 'IMAGE',
+      content: message.content,
+      image: {
+        url: `/api/v1/messages/${message.id}/image`,
+        mime_type: attachment.mime_type,
+        width: attachment.width,
+        height: attachment.height,
+      },
+      source_lang: 'und',
+      thread_id: message.thread_id ?? null,
+      reply_to_id: message.reply_to_id ?? null,
+      created_at: message.created_at.toISOString(),
+    });
+  }
+
+  /** Error toast for a user's own sockets (used when no socket client is at hand, e.g. HTTP uploads). */
+  emitErrorToUser(userId: string, error: { code: string; message: string }) {
+    this.server?.to(`user:${userId}`).emit('error_event', error);
   }
 
   private emitTranslationToUsers(userIds: string[], payload: Record<string, unknown>) {

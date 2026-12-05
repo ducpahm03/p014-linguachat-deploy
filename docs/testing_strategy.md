@@ -106,3 +106,29 @@ pytest tests/test_services/test_llm_cascade.py -v
 # 5. Kiểm tra linter chuẩn code
 ruff check .
 ```
+
+## 7. Dịch chữ trong ảnh (`007-image-translation`)
+
+| Lớp | Lệnh | Ghi chú |
+|---|---|---|
+| AI (offline, tất định) | `OCR_ENGINE=fixture pytest tests/ -k image -v` | Fixture OCR theo sha256; BM-07 chặn mạng và chạy 3 lần cho kết quả giống hệt (SC-008) |
+| Backend | `cd backend; npx jest image-translation; npx jest -c test/jest-e2e.json image` | Gồm e2e extension VIP/Guest và e2e suy giảm 503 `OCR_UNAVAILABLE` |
+| Frontend | `cd frontend; npx vitest run` | Panel kết quả, badge an toàn, nút "Thử lại" |
+| Extension | `cd frontend; npx vitest run --root .. --environment jsdom extension/tests` | Menu chuột phải, lấy ảnh, overlay, hạ cấp Guest |
+| Eval | `OCR_ENGINE=fixture python eval/image_translation_eval.py --mock` | Thêm `--mock` để chạy không cần mạng |
+
+**Chưa đo được trên máy hiện tại (cần Tesseract/Docker):**
+- **T071 — SC-001 (≥ 90% đoạn chữ được phát hiện) và SC-003 (P95 ≤ 5s) với OCR thật**: chạy `OCR_ENGINE=tesseract python eval/image_translation_eval.py` trên máy có Tesseract hoặc trong Docker, lưu kết quả vào `eval/results/` và ghi đạt/không đạt vào đây. Nếu SC-001 không đạt thì mở issue đánh giá RapidOCR qua cổng `OcrEngine`.
+- **T072 — dung lượng image Docker AI và RAM khi OCR ảnh `ja` 2000px**: đo bằng `docker image ls` / `docker stats`, ghi vào `docs/DEPLOY.md`.
+- Số đo với `fixture` chỉ kiểm logic, không thay cho số đo OCR thật.
+
+**Kịch bản thử nghiệm người dùng SC-007 (T074 — cần ≥ 5 người thật, chưa chạy):**
+1. Chuẩn bị 5 ảnh ngoại ngữ in rõ (ví dụ báo giá `ja`, biển báo `en`, hoá đơn `vi`), mỗi ảnh kèm 2 câu hỏi về nội dung (số tiền, ngày, tên sản phẩm…), đáp án ghi sẵn.
+2. Mỗi người tham gia đặt ngôn ngữ ưu tiên khác ngôn ngữ của ảnh; người điều phối gửi 1 ảnh vào phòng chat.
+3. Bấm giờ từ lúc người tham gia bấm "Dịch ảnh" đến lúc trả lời đúng cả 2 câu.
+4. Ghi bảng: người · ảnh · ngôn ngữ ảnh → ngôn ngữ đích · thời gian (s) · đúng/sai · ghi chú.
+5. **Đạt** nếu `≥ 80%` người trả lời đúng trong `≤ 30s`.
+
+| Người | Ảnh | Ngôn ngữ | Thời gian (s) | Đúng 2/2? | Ghi chú |
+|---|---|---|---|---|---|
+| | | | | | |

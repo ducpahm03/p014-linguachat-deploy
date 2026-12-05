@@ -86,3 +86,18 @@ def make_test_graph(reasoner, max_iterations: int = 8, checkpointer=None):
 
 # Import cuối file để tránh circular import khi conftest được load sớm.
 from src.main import app  # noqa: E402
+
+
+@pytest_asyncio.fixture
+async def image_env(monkeypatch):
+    """007-image-translation: test mode, fixture OCR, empty image cache (no Redis/PG)."""
+    from src.config import get_settings
+    from src.services import image_cache
+
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("OCR_ENGINE", "fixture")
+    get_settings.cache_clear()
+    image_cache.clear_memory()
+    yield
+    image_cache.clear_memory()
+    get_settings.cache_clear()

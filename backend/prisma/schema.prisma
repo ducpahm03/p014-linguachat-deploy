@@ -47,6 +47,7 @@ enum ThreadStatus {
 enum MessageType {
   TEXT
   VOICE // Reserved post-MVP (FR-006: MVP uses TEXT only)
+  IMAGE // 007-image-translation (FR-001)
 }
 
 enum TranslationEngine {
@@ -120,6 +121,7 @@ enum LlmTask {
   AMBIGUITY
   THREAD
   STATE_EXTRACT
+  IMAGE_TRANSLATE // 007: tách riêng để đo SC-006 (chi phí/ảnh)
 }
 
 enum LlmLogStatus {
@@ -266,10 +268,30 @@ model Message {
   clarification  Clarification?
   llm_usage_logs LlmUsageLog[]
   tracked_states TrackedState[]
+  attachment     MessageAttachment?
 
   @@index([conversation_id, created_at])
   @@index([expires_at])
   @@map("messages")
+}
+
+// 007-image-translation: ảnh của tin nhắn IMAGE, sống/chết cùng tin nhắn (FR-001, FR-003, research R5).
+// size_bytes 1..5_242_880 (FR-019) được kiểm ở tầng service (validateImageBuffer).
+model MessageAttachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  message_id String   @unique @db.Uuid
+  mime_type  String   @db.VarChar(20)
+  size_bytes Int
+  width      Int?
+  height     Int?
+  sha256     String   @db.Char(64)
+  data       Bytes
+  created_at DateTime @default(now())
+
+  message Message @relation(fields: [message_id], references: [id], onDelete: Cascade)
+
+  @@index([sha256])
+  @@map("message_attachments")
 }
 
 model Translation {

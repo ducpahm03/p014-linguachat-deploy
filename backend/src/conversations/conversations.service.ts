@@ -3,16 +3,37 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ConversationType, MemberRole } from '@prisma/client';
+import { ConversationType, MemberRole, MessageType } from '@prisma/client';
+import { ChatGateway } from '../chat/chat.gateway';
+import { AuthenticatedUser } from '../common/guards/jwt.strategy';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { ImageMessageDto } from '../image-translation/dto/image-message.dto';
+import { MAX_IMAGE_BYTES, validateImageBuffer } from '../image-translation/image-validation';
 import { AddMemberDto } from './dto/add-member.dto';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000; // giống tin chữ (chat.gateway.ts, FR-003)
+
+/** Metadata only — never select `data` when listing messages. */
+const ATTACHMENT_META_SELECT = {
+  mime_type: true,
+  size_bytes: true,
+  width: true,
+  height: true,
+  sha256: true,
+} as const;
+
 @Injectable()
 export class ConversationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(ConversationsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly chatGateway: ChatGateway,
+  ) {}
 
   async listForUser(userId: string) {
     return this.prisma.conversation.findMany({
@@ -206,8 +227,104 @@ export class ConversationsService {
           where: { target_lang: preferredLang },
         },
         clarification: true,
+        attachment: { select: ATTACHMENT_META_SELECT },
       },
       orderBy: { created_at: 'asc' },
     });
+  }
+
+  /**
+   * 007-image-translation T036: store an IMAGE message + its attachment, broadcast it, and translate
+   * a non-empty caption through the existing text pipeline (contracts/image-translation-api.md §1).
+   */
+  async createImageMessage(
+    conversationId: string,
+    user: AuthenticatedUser,
+    file: Express.Multer.File | undefined,
+    dto: ImageMessageDto,
+  ) {
+    const membership = await this.prisma.conversationMember.findUnique({
+      where: { conversation_id_user_id: { conversation_id: conversationId, user_id: user.id } },
+    });
+    if (!membership || membership.left_at) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Bạn không phải thành viên của phòng chat này.',
+      });
+    }
+    if (!file?.buffer) {
+      throw new BadRequestException({ code: 'INVALID_IMAGE', message: 'Thiếu file ảnh (trường "image").' });
+    }
+    const { mime_type, sha256 } = validateImageBuffer(file.buffer, MAX_IMAGE_BYTES);
+
+    const caption = (dto.caption ?? '').trim();
+    const now = new Date();
+    const { message, attachment } = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.message.create({
+        data: {
+          conversation_id: conversationId,
+          sender_id: user.id,
+          reply_to_id: dto.reply_to_id ?? null,
+          msg_type: MessageType.IMAGE,
+          content: caption,
+          source_lang: null,
+          content_hash: sha256,
+          created_at: now, // để expires_at = created_at + 30 ngày chính xác (data-model §1.3)
+          expires_at: new Date(now.getTime() + THIRTY_DAYS_MS),
+          attachment: {
+            create: {
+              mime_type,
+              size_bytes: file.buffer.length,
+              width: dto.width ?? null,
+              height: dto.height ?? null,
+              sha256,
+              data: new Uint8Array(file.buffer),
+            },
+          },
+        },
+        include: { attachment: { select: ATTACHMENT_META_SELECT } },
+      });
+      await tx.conversation.update({
+        where: { id: conversationId },
+        data: { last_message_at: now },
+      });
+      return { message: created, attachment: created.attachment! };
+    });
+
+    const sender = { id: user.id, display_name: user.display_name };
+    this.chatGateway.emitImageMessage(message, attachment, sender, dto.client_temp_id ?? null);
+
+    if (/\p{L}/u.test(caption)) {
+      // Chú thích đi qua luồng dịch tin chữ hiện có (message_translated); không chặn phản hồi HTTP.
+      void this.chatGateway
+        .translateAfterSave({
+          conversationId,
+          messageId: message.id,
+          text: caption,
+          sourceLang: user.preferred_lang || 'vi',
+          sender,
+          persistDetectedLang: false,
+          onError: (error) => this.chatGateway.emitErrorToUser(user.id, error),
+        })
+        .catch((err) => this.logger.warn(`Caption translation failed for ${message.id}: ${(err as Error).message}`));
+    }
+
+    return {
+      message_id: message.id,
+      conversation_id: conversationId,
+      msg_type: 'IMAGE' as const,
+      image: {
+        url: `/api/v1/messages/${message.id}/image`,
+        mime_type: attachment.mime_type,
+        size_bytes: attachment.size_bytes,
+        width: attachment.width,
+        height: attachment.height,
+        sha256: attachment.sha256,
+      },
+      content: message.content,
+      reply_to_id: message.reply_to_id ?? null,
+      created_at: message.created_at.toISOString(),
+      expires_at: message.expires_at.toISOString(),
+    };
   }
 }

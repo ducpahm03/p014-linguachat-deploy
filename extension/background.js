@@ -486,6 +486,235 @@ async function handleWritingAssistMessage(requestPayload, deps = {}) {
   }
 }
 
+// ==================== 007 Image Translation (US2 — right-click "Dịch ảnh với LinguaChat") ====================
+// contracts/image-translation-api.md §4–§6, research R7 (acquire image) / R8 (Guest free MT).
+
+const IMAGE_MENU_ID = 'lc-translate-image';
+const IMAGE_TARGET_LANGS = ['vi', 'en', 'ja'];
+const GUEST_LOCKED_FEATURES = ['ai_context', 'glossary'];
+const IMAGE_UNREADABLE_MESSAGE = 'Không thể đọc ảnh này trên trang hiện tại.';
+
+function uuidv4() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const b = new Uint8Array(16);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** Guest identity for the image quota (3 ảnh/phút/install_id) — generated once, kept in storage. */
+async function getOrCreateInstallId() {
+  const data = await chrome.storage.local.get(['install_id']);
+  if (data.install_id) return data.install_id;
+  const id = uuidv4();
+  await chrome.storage.local.set({ install_id: id });
+  return id;
+}
+
+function registerImageContextMenu() {
+  if (!chrome?.contextMenus?.create) return;
+  chrome.contextMenus.create({ id: IMAGE_MENU_ID, title: 'Dịch ảnh với LinguaChat', contexts: ['image'] }, () => {
+    void chrome.runtime?.lastError; // "duplicate id" khi reload extension → bỏ qua
+  });
+}
+
+function sendToTab(tabId, message, frameId) {
+  return typeof frameId === 'number'
+    ? chrome.tabs.sendMessage(tabId, message, { frameId })
+    : chrome.tabs.sendMessage(tabId, message);
+}
+
+function base64ToBlob(base64, mimeType) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+}
+
+/** R7 step 3: screenshot of the visible tab, cropped to the image rect (CSS px × devicePixelRatio). */
+async function cropVisibleTab(windowId, rect, dpr) {
+  const dataUrl = await chrome.tabs.captureVisibleTab(windowId ?? null, { format: 'png' });
+  const shot = await (await fetch(dataUrl)).blob();
+  const bitmap = await createImageBitmap(shot);
+  const sx = Math.max(0, Math.round(rect.x * dpr));
+  const sy = Math.max(0, Math.round(rect.y * dpr));
+  const sw = Math.min(Math.round(rect.width * dpr), bitmap.width - sx);
+  const sh = Math.min(Math.round(rect.height * dpr), bitmap.height - sy);
+  if (!(sw > 0 && sh > 0)) throw new Error('image is not in the visible area');
+  const canvas = new OffscreenCanvas(sw, sh);
+  canvas.getContext('2d').drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+  return canvas.convertToBlob({ type: 'image/png' });
+}
+
+/**
+ * R7: data:/blob: → content script reads it; http(s) → service-worker fetch (host_permissions, no cookies);
+ * otherwise captureVisibleTab + crop. All failed → { ok: false } and the caller sends nothing to the API.
+ */
+async function acquireImage(srcUrl, tabId, { frameId, windowId } = {}) {
+  const url = String(srcUrl || '');
+  if (/^(data|blob):/i.test(url)) {
+    try {
+      const res = await sendToTab(tabId, { type: 'LC_IMAGE_READ_BLOB', src_url: url }, frameId);
+      if (res?.ok && res.base64) return { ok: true, blob: base64ToBlob(res.base64, res.mime_type), via: 'page' };
+    } catch {}
+  }
+  if (/^https?:/i.test(url)) {
+    try {
+      const res = await fetch(url, { credentials: 'omit' });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0) return { ok: true, blob, via: 'fetch' };
+      }
+    } catch {}
+  }
+  try {
+    const r = await sendToTab(tabId, { type: 'LC_IMAGE_ELEMENT_RECT', src_url: url }, frameId);
+    if (r?.ok && r.rect) {
+      const blob = await cropVisibleTab(windowId, r.rect, Number(r.dpr) || 1);
+      return { ok: true, blob, via: 'capture' };
+    }
+  } catch {}
+  return { ok: false, code: 'IMAGE_UNREADABLE', message: IMAGE_UNREADABLE_MESSAGE };
+}
+
+function imagePlatformFromUrl(pageUrl) {
+  let host = '';
+  try {
+    host = new URL(pageUrl).hostname;
+  } catch {}
+  if (/(^|\.)(messenger|facebook)\.com$/.test(host)) return 'messenger';
+  if (/(^|\.)zalo\.me$/.test(host)) return 'zalo';
+  if (/(^|\.)discord\.com$/.test(host)) return 'discord';
+  if (/(^|\.)telegram\.org$/.test(host)) return 'telegram';
+  return 'web';
+}
+
+function imageTargetLang(prefs, session) {
+  const candidates = [prefs?.target_lang, session?.user?.preferred_lang].map((l) => String(l || '').toLowerCase());
+  return candidates.find((l) => IMAGE_TARGET_LANGS.includes(l)) || 'vi';
+}
+
+function normalizeImageError(status, body = {}, headers) {
+  if (status === 429 || body?.code === 'RATE_LIMITED') {
+    const fromHeader = Number(headers?.get?.('Retry-After'));
+    const secs = Number(body?.retry_after_seconds) || (fromHeader > 0 ? fromHeader : 60);
+    return {
+      code: 'RATE_LIMITED',
+      message: `Bạn đã dịch quá nhiều ảnh, vui lòng thử lại sau ${secs} giây.`,
+      retry_after_seconds: secs,
+    };
+  }
+  if (status === 503 || body?.code === 'OCR_UNAVAILABLE') {
+    return { code: 'OCR_UNAVAILABLE', message: 'Dịch ảnh tạm thời không khả dụng, vui lòng thử lại sau.' };
+  }
+  if (status === 413 || body?.code === 'IMAGE_TOO_LARGE') {
+    return { code: 'IMAGE_TOO_LARGE', message: 'Ảnh vượt quá 5 MB.' };
+  }
+  if (body?.code === 'INVALID_IMAGE') {
+    return { code: 'INVALID_IMAGE', message: 'Ảnh hỏng hoặc không phải JPEG/PNG/WebP.' };
+  }
+  const n = normalizeBackendError(status, body);
+  return { code: n.code, message: n.message };
+}
+
+async function postImageForTranslation({ session, guest, blob, targetLang, platform }) {
+  const base = String(session.api_base_url || DEFAULT_SESSION.api_base_url).replace(/\/+$/, '');
+  const ext = (String(blob.type).split('/')[1] || 'png').replace('jpeg', 'jpg');
+  const form = new FormData();
+  form.append('image', blob, `image.${ext}`);
+  form.append('target_lang', targetLang);
+  form.append('platform', platform);
+  const headers = {};
+  let url;
+  if (guest) {
+    url = `${base}/extension/guest/translate-image`;
+    headers['X-LC-Install-Id'] = await getOrCreateInstallId();
+  } else {
+    url = `${base}/extension/translate-image`;
+    headers.Authorization = `Bearer ${session.access_token}`;
+  }
+  const res = await fetch(url, { method: 'POST', headers, body: form });
+  const body = await res.json().catch(() => ({}));
+  return { res, body };
+}
+
+/** Full flow for one right-clicked image; every outcome is reported to the tab (§6 messages). */
+async function translateImageFromPage({ srcUrl, tabId, frameId, pageUrl, windowId }) {
+  const requestId = uuidv4();
+  const notify = (msg) =>
+    Promise.resolve(sendToTab(tabId, { request_id: requestId, src_url: srcUrl, ...msg }, frameId)).catch(() => undefined);
+
+  await notify({ type: 'LC_IMAGE_TRANSLATE_START' });
+  const image = await acquireImage(srcUrl, tabId, { frameId, windowId });
+  if (!image.ok) {
+    await notify({ type: 'LC_IMAGE_TRANSLATE_ERROR', code: image.code, message: image.message });
+    return { success: false, code: image.code };
+  }
+
+  const { session, prefs } = await getState();
+  const targetLang = imageTargetLang(prefs, session);
+  const platform = imagePlatformFromUrl(pageUrl);
+  let guest = !(session.mode === 'vip' && session.access_token);
+  try {
+    let { res, body } = await postImageForTranslation({ session, guest, blob: image.blob, targetLang, platform });
+    if (!guest && (res.status === 401 || (res.status === 403 && body?.code === 'LOCKED'))) {
+      const nextSession = await downgradeToGuest(res.status === 403 ? 'LOCKED' : 'UNAUTHORIZED');
+      guest = true;
+      ({ res, body } = await postImageForTranslation({ session: nextSession, guest, blob: image.blob, targetLang, platform }));
+    }
+    if (!res.ok) {
+      const err = normalizeImageError(res.status, body, res.headers);
+      await notify({ type: 'LC_IMAGE_TRANSLATE_ERROR', ...err });
+      return { success: false, ...err };
+    }
+    await notify({
+      type: 'LC_IMAGE_TRANSLATE_RESULT',
+      result: body,
+      locked_features: guest ? [...GUEST_LOCKED_FEATURES] : [],
+    });
+    return { success: true };
+  } catch {
+    const err = { code: 'NETWORK_ERROR', message: 'Không thể kết nối tới máy chủ LinguaChat. Vui lòng thử lại.' };
+    await notify({ type: 'LC_IMAGE_TRANSLATE_ERROR', ...err });
+    return { success: false, ...err };
+  }
+}
+
+/** Pages outside the chat apps have no content script: inject it on demand (activeTab + scripting). */
+async function ensureImageContentScript(tabId, frameId) {
+  try {
+    const pong = await sendToTab(tabId, { type: 'LC_IMAGE_PING' }, frameId);
+    if (pong?.ok) return;
+  } catch {}
+  const target = { tabId, frameIds: [typeof frameId === 'number' ? frameId : 0] };
+  await chrome.scripting.insertCSS({ target, files: ['style.css'] }).catch(() => undefined);
+  await chrome.scripting.executeScript({ target, files: ['image-translate.js'] });
+}
+
+async function handleImageMenuClick(info, tab) {
+  if (info?.menuItemId !== IMAGE_MENU_ID || !tab?.id) return undefined;
+  try {
+    await ensureImageContentScript(tab.id, info.frameId);
+  } catch {
+    // chrome://, Web Store… không chèn được script: vẫn thử, lỗi hiển thị sẽ bị bỏ qua
+  }
+  return translateImageFromPage({
+    srcUrl: info.srcUrl,
+    tabId: tab.id,
+    frameId: info.frameId,
+    pageUrl: info.pageUrl || tab.url,
+    windowId: tab.windowId,
+  });
+}
+
+if (typeof chrome !== 'undefined') {
+  chrome.runtime?.onInstalled?.addListener?.(() => registerImageContextMenu());
+  chrome.contextMenus?.onClicked?.addListener?.((info, tab) => handleImageMenuClick(info, tab).catch(() => undefined));
+}
+
 if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     handleMessage(request)
@@ -512,5 +741,13 @@ if (typeof module !== 'undefined' && module.exports) {
     downgradeToGuest,
     normalizeBackendError,
     handleWritingAssistMessage,
+    IMAGE_MENU_ID,
+    acquireImage,
+    translateImageFromPage,
+    getOrCreateInstallId,
+    registerImageContextMenu,
+    normalizeImageError,
+    imagePlatformFromUrl,
+    handleImageMenuClick,
   };
 }

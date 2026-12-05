@@ -23,6 +23,7 @@ import { HitlModule } from './hitl/hitl.module';
 import { UsersModule } from './users/users.module';
 import { WritingAssistModule } from './writing-assist/writing-assist.module';
 import { ExtensionModule } from './extension/extension.module';
+import { ImageTranslationModule } from './image-translation/image-translation.module';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { ExtensionModule } from './extension/extension.module';
     AdminModule,
     WritingAssistModule,
     ExtensionModule,
+    ImageTranslationModule,
   ],
   controllers: [AppController],
   providers: [

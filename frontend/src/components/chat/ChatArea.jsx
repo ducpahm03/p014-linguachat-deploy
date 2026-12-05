@@ -35,7 +35,7 @@ export function detectPreSendDraftHint(rawText, userLang = 'vi') {
   return null;
 }
 
-export default function ChatArea({ room, messages, send, onEdit, onRetry, onClarify, onRate, onFeedback, mode, setMode, aiOn, toggleAI, sendGif, theme = 'slate', onManageMembers }) {
+export default function ChatArea({ room, messages, send, onEdit, onRetry, onClarify, onRate, onFeedback, mode, setMode, aiOn, toggleAI, sendGif, sendImages, theme = 'slate', onManageMembers }) {
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   const [searching, setSearching] = useState(false);
@@ -339,8 +339,21 @@ export default function ChatArea({ room, messages, send, onEdit, onRetry, onClar
           <label htmlFor="file-upload" className="text-slate-400 hover:text-brand-600 text-lg cursor-pointer" title="Đính kèm tệp">
             <i className="fa-solid fa-circle-plus"></i>
           </label>
-          <input type="file" id="image-upload" accept="image/*" className="hidden" multiple />
-          <label htmlFor="image-upload" className="text-slate-400 hover:text-brand-600 text-lg cursor-pointer" title="Gửi hình ảnh">
+          <input
+            type="file"
+            id="image-upload"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            multiple
+            onChange={e => {
+              const files = [...(e.target.files || [])];
+              e.target.value = '';
+              if (files.length === 0 || !sendImages) return;
+              sendImages(room, files, { replyTo });
+              setReplyTo(null);
+            }}
+          />
+          <label htmlFor="image-upload" className="text-slate-400 hover:text-brand-600 text-lg cursor-pointer" title={ui.imgAttach}>
             <i className="fa-regular fa-image"></i>
           </label>
           <button

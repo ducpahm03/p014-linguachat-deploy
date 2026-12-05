@@ -2,10 +2,13 @@
   "manifest_version": 3,
   "name": "LinguaChat — Dual Chat Translator & AI Writing Copilot",
   "version": "1.0.0",
-  "description": "Dịch chat song song trên Telegram, Messenger, Zalo Web (Guest miễn phí qua Google Translate; Đăng nhập Web mở khóa VIP AI, Glossary, HITL & Writing Copilot).",
+  "description": "Dịch chat song song trên Telegram, Messenger, Zalo Web (Guest miễn phí qua Google Translate; Đăng nhập Web mở khóa VIP AI, Glossary, HITL & Writing Copilot; chuột phải \"Dịch ảnh với LinguaChat\").",
   "permissions": [
     "storage",
-    "tabs"
+    "tabs",
+    "contextMenus",
+    "activeTab",
+    "scripting"
   ],
   "host_permissions": [
     "https://web.telegram.org/*",
@@ -25,7 +28,11 @@
     "http://localhost:5173/*",
     "http://127.0.0.1:5173/*",
     "https://*.vercel.app/*",
-    "https://*.onrender.com/*"
+    "https://*.onrender.com/*",
+    "https://*.fbcdn.net/*",
+    "https://cdn.discordapp.com/*",
+    "https://media.discordapp.net/*",
+    "https://*.zdn.vn/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -52,7 +59,7 @@
         "https://mail.google.com/*",
         "https://discord.com/*"
       ],
-      "js": ["content.js", "writing-copilot.js"],
+      "js": ["content.js", "writing-copilot.js", "image-translate.js"],
       "css": ["style.css"],
       "run_at": "document_end"
     }

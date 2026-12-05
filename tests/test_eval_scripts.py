@@ -12,3 +12,11 @@ def test_judge_script_imports_from_repo_root():
     )
     assert "ModuleNotFoundError" not in proc.stderr
     assert proc.returncode == 2  # thiếu argument -> in Usage
+
+
+def test_image_translation_eval_imports_from_repo_root():
+    proc = subprocess.run(
+        [sys.executable, "eval/image_translation_eval.py", "--help"], cwd=ROOT, capture_output=True, text=True
+    )
+    assert "ModuleNotFoundError" not in proc.stderr
+    assert proc.returncode == 0

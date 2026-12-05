@@ -1,7 +1,25 @@
-import { Body, Controller, Delete, Get, Param, Post, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+  UploadedFile,
+  UseFilters,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../common/guards/jwt.strategy';
+import { ImageMessageDto } from '../image-translation/dto/image-message.dto';
+import { ImageUploadFilter } from '../image-translation/image-upload.filter';
+import { MAX_IMAGE_BYTES } from '../image-translation/image-validation';
 import { ConversationsService } from './conversations.service';
+import { SendRateLimitGuard } from './send-rate-limit.guard';
 import { AddMemberDto } from './dto/add-member.dto';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 
@@ -41,6 +59,22 @@ export class ConversationsController {
     @Req() req: { user: AuthenticatedUser },
   ) {
     return this.conversationsService.removeMember(id, req.user.id, targetUserId);
+  }
+
+  @Post(':id/images')
+  @ApiOperation({ summary: '007: Gửi tin nhắn ảnh (JPEG/PNG/WebP ≤ 5 MB) kèm chú thích tùy chọn' })
+  @ApiConsumes('multipart/form-data')
+  @UseGuards(SendRateLimitGuard)
+  @UseFilters(ImageUploadFilter)
+  // FR-018: no `dest`/`storage` → multer memory storage; the image never touches the disk. Keep it that way.
+  @UseInterceptors(FileInterceptor('image', { limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } }))
+  sendImage(
+    @Param('id') id: string,
+    @Req() req: { user: AuthenticatedUser },
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: ImageMessageDto,
+  ) {
+    return this.conversationsService.createImageMessage(id, req.user, file, dto);
   }
 
   @Get(':id/messages')

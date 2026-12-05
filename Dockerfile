@@ -4,16 +4,20 @@ FROM python:3.11-slim AS builder
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # ---- Stage 2: Production ----
 FROM python:3.11-slim
 
 WORKDIR /app
 
-# Copy installed packages from builder
-COPY --from=builder /root/.local /root/.local
-ENV PATH=/root/.local/bin:$PATH
+# Copy installed packages into /usr/local so non-root appuser can access binaries and site-packages
+COPY --from=builder /install /usr/local
+
+# 007-image-translation: Tesseract OCR engine + language packs (research.md R1, R14)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie tesseract-ocr-jpn \
+    && rm -rf /var/lib/apt/lists/*
 
 # Security: run as non-root user
 RUN useradd -m appuser

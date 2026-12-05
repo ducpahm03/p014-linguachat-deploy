@@ -61,6 +61,12 @@ export class CleanupService {
           where: { message_id: { in: messageIds } },
         });
 
+        // 007-image-translation (FR-003): ảnh hết hạn cùng tin nhắn. FK đã ON DELETE CASCADE,
+        // xóa tường minh để không phụ thuộc vào ràng buộc DB.
+        await tx.messageAttachment.deleteMany({
+          where: { message_id: { in: messageIds } },
+        });
+
         const deletedRes = await tx.message.deleteMany({
           where: { id: { in: messageIds } },
         });

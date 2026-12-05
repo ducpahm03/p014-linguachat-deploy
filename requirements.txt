@@ -4,6 +4,9 @@ uvicorn[standard]>=0.34.0
 pydantic>=2.13.0
 pydantic-settings>=2.7.0
 python-dotenv>=1.0.0
+# 007: OCR + xử lý ảnh (specs/007-image-translation/research.md R14)
+pytesseract>=0.3.13
+Pillow>=11.0.0
 
 # AI / LangChain (pin floor theo phiên bản đã verify 2026-09 — xem cost-management.md về chọn model)
 langchain>=1.4.0
