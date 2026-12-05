@@ -38,8 +38,14 @@ from src.services import image_cache
 from src.services.bridge_store import bridge_store
 from src.services.ocr import OcrBlock, OcrEngine, get_ocr_engine
 from src.services.ocr.preprocess import decode_and_prepare
-from src.services.privacy_safety import inspect_message_safety, mask_pii_reversible, unmask_pii_reversible
-from src.services.translation_llm import call_fallback_mt, translate_blocks_with_llm
+from src.services.privacy_safety import (
+    INJECTION_WARNING,
+    detect_prompt_injection,
+    inspect_message_safety,
+    mask_pii_reversible,
+    unmask_pii_reversible,
+)
+from src.services.translation_llm import call_fallback_mt, max_block_translation_len, translate_blocks_with_llm
 
 logger = logging.getLogger("linguachat.image_translation")
 
@@ -67,6 +73,7 @@ class ImageTranslationState(TypedDict, total=False):
     masked_by_index: dict[int, str]
     pii_maps: dict[int, dict[str, str]]
     safety_by_index: dict[int, str | None]
+    injection_indices: list[int]
     glossary: list[dict[str, str]]
     glossary_term_ids: list[str]
     translations_by_index: dict[int, tuple[str, str]]  # index -> (text, source)
@@ -104,7 +111,12 @@ def build_image_translation_graph(
         cached = await image_cache.get_ocr(sha)
         if cached is not None:
             blocks = [
-                OcrBlock(text=b["text"], bbox=BoundingBox(**b["bbox"]), confidence=b["confidence"], lang_hint=b.get("lang_hint"))
+                OcrBlock(
+                    text=b["text"],
+                    bbox=BoundingBox(**b["bbox"]),
+                    confidence=b["confidence"],
+                    lang_hint=b.get("lang_hint"),
+                )
                 for b in cached["blocks"]
             ]
             width, height, engine_name = cached["width"], cached["height"], cached["ocr_engine"]
@@ -118,7 +130,12 @@ def build_image_translation_graph(
                 sha,
                 {
                     "blocks": [
-                        {"text": b.text, "bbox": b.bbox.model_dump(), "confidence": b.confidence, "lang_hint": b.lang_hint}
+                        {
+                            "text": b.text,
+                            "bbox": b.bbox.model_dump(),
+                            "confidence": b.confidence,
+                            "lang_hint": b.lang_hint,
+                        }
                         for b in blocks
                     ],
                     "width": width,
@@ -144,11 +161,23 @@ def build_image_translation_graph(
         masked: dict[int, str] = {}
         maps: dict[int, dict[str, str]] = {}
         safety: dict[int, str | None] = {}
+        injections: list[int] = []
         for i, text in enumerate(texts):
             masked[i], maps[i] = mask_pii_reversible(text)
             safety[i] = inspect_message_safety(text)
+            if detect_prompt_injection(text):
+                # US3-AS2: chỉ thị nhắm vào AI không bao giờ tới LLM; MT dịch nó như văn bản thường.
+                injections.append(i)
+                safety[i] = safety[i] or INJECTION_WARNING
         needs = [lang not in ("und", target) for lang in langs]
-        return {"langs": langs, "needs": needs, "masked_by_index": masked, "pii_maps": maps, "safety_by_index": safety}
+        return {
+            "langs": langs,
+            "needs": needs,
+            "masked_by_index": masked,
+            "pii_maps": maps,
+            "safety_by_index": safety,
+            "injection_indices": injections,
+        }
 
     async def retrieve_glossary_node(state: ImageTranslationState) -> dict[str, Any]:
         req = state["request"]
@@ -173,7 +202,8 @@ def build_image_translation_graph(
 
     async def translate_blocks_node(state: ImageTranslationState) -> dict[str, Any]:
         req = state["request"]
-        indices = [i for i, need in enumerate(state["needs"]) if need]
+        blocked = set(state.get("injection_indices") or [])
+        indices = [i for i, need in enumerate(state["needs"]) if need and i not in blocked]
         if req.tier != "vip" or not indices:
             return {"translations_by_index": {}, "usage": None}
         fn = llm_fn or translate_blocks_with_llm
@@ -193,11 +223,14 @@ def build_image_translation_graph(
 
         source = "mock" if out.get("provider") == "mock" else "llm"
         by_local = out.get("by_index") or {}
-        translations = {
-            indices[int(k)]: (v, source)
-            for k, v in by_local.items()
-            if str(k).lstrip("-").isdigit() and 0 <= int(k) < len(indices) and isinstance(v, str) and v.strip()
-        }
+        translations: dict[int, tuple[str, str]] = {}
+        for k, v in by_local.items():
+            if not (str(k).lstrip("-").isdigit() and 0 <= int(k) < len(indices) and isinstance(v, str) and v.strip()):
+                continue
+            i = indices[int(k)]
+            if len(v.strip()) > max_block_translation_len(state["masked_by_index"][i]):
+                continue  # đầu ra bất thường (dài quá mức) → đoạn này đi fallback MT
+            translations[i] = (v.strip(), source)
         usage = ImageUsage(
             provider=str(out.get("provider") or "unknown"),
             model=str(out.get("model_name") or "unknown"),
@@ -358,22 +391,33 @@ async def translate_image(
         glossary_ids = list(payload["glossary_term_ids"])
 
     result.latency_ms = int((time.perf_counter() - start) * 1000)
+    _log_image_request(req.message_id, sha, len(data), result)
+    return build_internal_response(req.message_id, result, glossary_term_ids=glossary_ids)
+
+
+def _log_image_request(request_id: str, sha256: str, size_bytes: int, result: ImageTranslationResult) -> None:
+    """FR-018: metadata only — never image bytes, OCR text, translations or PII."""
     sources = Counter(b.source for b in result.blocks)
+    flagged = sum(1 for b in result.blocks if b.safety_warning)
+    masked = sum(1 for b in result.blocks if b.pii_masked)
     logger.info(
-        "image_translate message_id=%s sha=%s size_bytes=%d dims=%dx%d total_blocks=%d tier=%s sources=%s cached=%s latency_ms=%d cost_usd=%.6f",
-        req.message_id,
-        sha[:12],
-        len(data),
+        "image_translate message_id=%s sha=%s size_bytes=%d dims=%dx%d total_blocks=%d tier=%s status=%s "
+        "sources=%s pii_masked_blocks=%d flagged_blocks=%d cached=%s latency_ms=%d cost_usd=%.6f",
+        request_id,
+        sha256[:12],
+        size_bytes,
         result.image_width,
         result.image_height,
         result.total_blocks,
-        tier,
+        result.tier,
+        result.status,
         dict(sources),
+        masked,
+        flagged,
         result.cached,
         result.latency_ms,
         result.usage.cost_usd if result.usage else 0.0,
     )
-    return build_internal_response(req.message_id, result, glossary_term_ids=glossary_ids)
 
 
 async def run_image_translation(req: ImageTranslateRequest, **inject: Any) -> ImageTranslationResult:

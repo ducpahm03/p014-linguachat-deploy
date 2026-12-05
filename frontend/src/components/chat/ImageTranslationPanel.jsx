@@ -16,6 +16,25 @@ const pct = (v) => `${+(Number(v) * 100).toFixed(4)}%`;
 // Văn bản hiển thị cho 1 đoạn: bản dịch, hoặc giữ nguyên chữ gốc khi không cần dịch / dịch lỗi.
 export const blockDisplayText = (b) => (b.needs_translation && b.translated_text ? b.translated_text : b.original_text);
 
+// T059 (US3): huy hiệu cảnh báo an toàn — nhãn theo ngôn ngữ giao diện, chi tiết từ AI trong tooltip.
+function SafetyBadge({ warning, ui, compact = false }) {
+  if (!warning) return null;
+  return (
+    <span
+      data-testid="image-safety-badge"
+      role="note"
+      title={warning}
+      aria-label={`${ui.imgSafetyWarning}: ${warning}`}
+      className={`inline-flex items-center gap-1 font-bold rounded bg-amber-100 text-amber-800 ${
+        compact ? 'text-[9px] px-1 py-px' : 'text-[10px] px-1.5 py-0.5'
+      }`}
+    >
+      <i className="fa-solid fa-triangle-exclamation"></i>
+      {ui.imgSafetyWarning}
+    </span>
+  );
+}
+
 function StatusNote({ result, ui }) {
   let text = null;
   if (result.status === 'NO_TEXT') text = ui.imgNoText;
@@ -109,7 +128,7 @@ export default function ImageTranslationPanel({ result, imageUrl, lang = 'vi' })
                     {b.status === 'FAILED' && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700">{ui.imgBlockFailed}</span>
                     )}
-                    {b.safety_warning && <span className="text-[10px] text-amber-700">{b.safety_warning}</span>}
+                    <SafetyBadge warning={b.safety_warning} ui={ui} />
                   </div>
                 </li>
               ))}
@@ -124,11 +143,18 @@ export default function ImageTranslationPanel({ result, imageUrl, lang = 'vi' })
                     data-testid="image-overlay-box"
                     title={blockDisplayText(b)}
                     className={`absolute overflow-hidden bg-white/90 text-slate-900 text-[10px] leading-tight px-0.5 rounded-sm border ${
-                      b.low_confidence ? 'border-dashed border-amber-500' : 'border-brand-300'
+                      b.status === 'FAILED'
+                        ? 'border-red-400'
+                        : b.safety_warning
+                          ? 'border-amber-500 border-2'
+                          : b.low_confidence
+                            ? 'border-dashed border-amber-500'
+                            : 'border-brand-300'
                     }`}
                     style={{ left: pct(b.bbox.x), top: pct(b.bbox.y), width: pct(b.bbox.w), height: pct(b.bbox.h) }}
                   >
-                    {blockDisplayText(b)}
+                    <SafetyBadge warning={b.safety_warning} ui={ui} compact />
+                    {b.status === 'FAILED' ? <span className="italic text-red-700">{ui.imgBlockFailed}</span> : blockDisplayText(b)}
                   </div>
                 ))}
             </div>

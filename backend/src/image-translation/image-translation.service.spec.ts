@@ -129,3 +129,85 @@ describe('ImageTranslationService (T030)', () => {
     expect(calls).toEqual([]);
   });
 });
+
+// T054 (007 US3) — logs carry metadata only (FR-018), clients never see usage
+describe('ImageTranslationService logging (T054)', () => {
+  const SECRET_TEXT = 'Liên hệ 0912 345 678 anna.lee@example.com';
+  const SECRET_TRANSLATION = 'Contact 0912 345 678 anna.lee@example.com';
+
+  function captureLogs() {
+    const { Logger } = jest.requireActual('@nestjs/common');
+    const lines: string[] = [];
+    const record = (...args: unknown[]) => {
+      lines.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+    };
+    const spies = ['log', 'warn', 'error', 'debug', 'verbose'].map((m) =>
+      jest.spyOn(Logger.prototype, m as 'log').mockImplementation(record as never),
+    );
+    return { lines, restore: () => spies.forEach((s) => s.mockRestore()) };
+  }
+
+  function withContent(over: Record<string, unknown> = {}) {
+    return aiResult({
+      blocks: [{ status: 'OK', original_text: SECRET_TEXT, translated_text: SECRET_TRANSLATION }],
+      ...over,
+    }) as any;
+  }
+
+  function assertClean(lines: string[]) {
+    const all = lines.join('\n');
+    expect(all).not.toContain(PNG.toString('base64'));
+    expect(all).not.toContain('0912 345 678');
+    expect(all).not.toContain('anna.lee@example.com');
+    expect(all).not.toContain(SECRET_TEXT);
+    expect(all).not.toContain(SECRET_TRANSLATION);
+  }
+
+  it('success log has metadata (sha prefix, size, tier, status, latency) and no image or text', async () => {
+    const logs = captureLogs();
+    try {
+      const { svc, aiBridge } = setup();
+      aiBridge.translateImage.mockImplementationOnce(async () => withContent());
+      const result = await svc.translate(vipInput);
+      expect(result).not.toHaveProperty('usage');
+      const line = logs.lines.find((l) => l.includes('image_translate'));
+      expect(line).toMatch(/sha=[0-9a-f]{12}\b/);
+      expect(line).toContain(`size_bytes=${PNG.length}`);
+      expect(line).toContain('tier=vip');
+      expect(line).toContain('status=OK');
+      expect(line).toContain('latency_ms=1200');
+      assertClean(logs.lines);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  it('usage-log DB failure is logged without echoing the database error text', async () => {
+    const logs = captureLogs();
+    try {
+      const { svc, aiBridge, prisma } = setup();
+      aiBridge.translateImage.mockImplementationOnce(async () => withContent());
+      prisma.llmUsageLog.create.mockRejectedValueOnce(new Error(`insert failed for value "${SECRET_TEXT}"`) as never);
+      await svc.translate(vipInput);
+      expect(logs.lines.some((l) => l.includes('IMAGE_TRANSLATE usage log'))).toBe(true);
+      assertClean(logs.lines);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  it('bridge error propagates unchanged and nothing about the image is logged', async () => {
+    const logs = captureLogs();
+    try {
+      const { svc, aiBridge } = setup();
+      const err = new HttpException({ code: 'OCR_UNAVAILABLE', message: 'Dịch vụ nhận dạng chữ trong ảnh tạm thời không khả dụng' }, 503);
+      aiBridge.translateImage.mockRejectedValueOnce(err);
+      const caught = (await svc.translate(vipInput).catch((e) => e)) as HttpException;
+      expect(caught).toBe(err);
+      expect(JSON.stringify(caught.getResponse())).not.toContain(PNG.toString('base64'));
+      assertClean(logs.lines);
+    } finally {
+      logs.restore();
+    }
+  });
+});

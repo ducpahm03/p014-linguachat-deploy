@@ -19,6 +19,12 @@ IMAGE = "vi_quotation_glossary.png"
 pytestmark = pytest.mark.usefixtures("image_env")
 
 
+def prompt_blocks(prompt: str) -> list[dict]:
+    """The block array the US3 prompt embeds as JSON data inside <untrusted_data>."""
+    data = prompt.split("<untrusted_data>")[1].split("</untrusted_data>")[0]
+    return json.loads(data)["blocks"]
+
+
 class SpyEngine(FixtureOcrEngine):
     def __init__(self):
         self.calls = 0
@@ -40,7 +46,7 @@ def gemini_prompt_spy(monkeypatch):
 
     async def fake_gemini(prompt, timeout_sec, json_mode=False):
         prompts.append(prompt)
-        items = [json.loads(line) for line in re.findall(r"^\{.*\}$", prompt.split("<items>")[1], flags=re.M)]
+        items = prompt_blocks(prompt)
         target = re.search(r"into (\w+)\.", prompt).group(1).lower()
         body = {"translations": [{"i": it["i"], "t": refs[it["text"]][target]} for it in items]}
         return json.dumps(body, ensure_ascii=False), 600, 180, 0.00031, "gemini-3.5-flash-lite"
@@ -68,10 +74,9 @@ async def test_prompt_lists_blocks_in_reading_order(gemini_prompt_spy):
     await run_image_translation(
         make_request(IMAGE, target="en"), fallback_fn=FakeFallback(), glossary_fn=FakeGlossary(), ocr_engine=SpyEngine()
     )
-    items_part = gemini_prompt_spy[0].split("<items>")[1].split("</items>")[0]
-    texts = [json.loads(line)["text"] for line in items_part.strip().splitlines()]
-    assert texts == [b["text"] for b in ground_truth()[IMAGE]["blocks"]]
-    assert [json.loads(line)["i"] for line in items_part.strip().splitlines()] == [0, 1, 2]
+    items = prompt_blocks(gemini_prompt_spy[0])
+    assert [it["text"] for it in items] == [b["text"] for b in ground_truth()[IMAGE]["blocks"]]
+    assert [it["i"] for it in items] == [0, 1, 2]
 
 
 async def test_other_target_language_reuses_ocr(gemini_prompt_spy):

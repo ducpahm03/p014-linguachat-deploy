@@ -125,7 +125,12 @@ export class ImageTranslationService {
         },
       });
     } catch (err) {
-      this.logger.warn(`Failed to write IMAGE_TRANSLATE usage log: ${(err as Error).message}`);
+      // FR-018: driver errors can echo row values — log only the error class / Prisma code.
+      const e = err as { name?: string; code?: string };
+      this.logger.warn(
+        `Failed to write IMAGE_TRANSLATE usage log: ${e?.name ?? 'Error'}${e?.code ? ` code=${e.code}` : ''} ` +
+          `message_id=${input.messageId}`,
+      );
     }
   }
 }

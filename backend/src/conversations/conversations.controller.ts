@@ -66,6 +66,7 @@ export class ConversationsController {
   @ApiConsumes('multipart/form-data')
   @UseGuards(SendRateLimitGuard)
   @UseFilters(ImageUploadFilter)
+  // FR-018: no `dest`/`storage` → multer memory storage; the image never touches the disk. Keep it that way.
   @UseInterceptors(FileInterceptor('image', { limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } }))
   sendImage(
     @Param('id') id: string,
