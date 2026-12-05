@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.internal_routes import internal_router
 from src.config import get_settings
+from src.services.ocr import OcrUnavailableError, get_ocr_engine
 
 try:
     from src.api.routes import router as legacy_router
@@ -50,4 +51,9 @@ app.include_router(internal_router, prefix="/internal/v1")
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "env": settings.app_env}
+    # 007 T065: lets Render/Docker spot a missing Tesseract ("none") without failing the probe.
+    try:
+        ocr_engine = get_ocr_engine().engine_name
+    except OcrUnavailableError:
+        ocr_engine = "none"
+    return {"status": "ok", "env": settings.app_env, "ocr_engine": ocr_engine}

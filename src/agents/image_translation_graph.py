@@ -37,6 +37,7 @@ from src.models.image_schemas import (
 from src.services import image_cache
 from src.services.bridge_store import bridge_store
 from src.services.ocr import OcrBlock, OcrEngine, get_ocr_engine
+from src.services.ocr.fixture_engine import reference_translation
 from src.services.ocr.preprocess import decode_and_prepare
 from src.services.privacy_safety import (
     INJECTION_WARNING,
@@ -45,7 +46,12 @@ from src.services.privacy_safety import (
     mask_pii_reversible,
     unmask_pii_reversible,
 )
-from src.services.translation_llm import call_fallback_mt, max_block_translation_len, translate_blocks_with_llm
+from src.services.translation_llm import (
+    _has_usable_key,
+    call_fallback_mt,
+    max_block_translation_len,
+    translate_blocks_with_llm,
+)
 
 logger = logging.getLogger("linguachat.image_translation")
 
@@ -57,6 +63,21 @@ FallbackFn = Callable[..., Awaitable[str]]
 GlossaryFn = Callable[..., Awaitable[list[dict[str, str]]]]
 
 _FALLBACK_CONCURRENCY = 8  # không bắn 50 request MT cùng lúc từ một ảnh
+_REAL_FALLBACK_MT = call_fallback_mt
+
+
+def _offline_mock_mode(ocr_engine_name: str) -> bool:
+    """T064/SC-008: fixture OCR and no usable LLM key (outside production) → deterministic, network-free run."""
+    settings = get_settings()
+    if ocr_engine_name != "fixture" or settings.app_env == "production":
+        return False
+    keys = (settings.gemini_api_key, settings.openrouter_api_key, settings.openai_api_key, settings.anthropic_api_key)
+    return not any(_has_usable_key(k) for k in keys)
+
+
+def _mock_translate_blocks(blocks: list[str], target_lang: str) -> dict[int, str]:
+    """Ground-truth reference for known fixture blocks, otherwise a tagged echo."""
+    return {i: reference_translation(t, target_lang) or f"[{target_lang}] {t}" for i, t in enumerate(blocks)}
 
 
 class ImageTranslationState(TypedDict, total=False):
@@ -223,6 +244,8 @@ def build_image_translation_graph(
 
         source = "mock" if out.get("provider") == "mock" else "llm"
         by_local = out.get("by_index") or {}
+        if source == "mock" and _offline_mock_mode(state["ocr_engine_name"]):
+            by_local = _mock_translate_blocks([state["masked_by_index"][i] for i in indices], req.target_lang)
         translations: dict[int, tuple[str, str]] = {}
         for k, v in by_local.items():
             if not (str(k).lstrip("-").isdigit() and 0 <= int(k) < len(indices) and isinstance(v, str) and v.strip()):
@@ -231,6 +254,8 @@ def build_image_translation_graph(
             if len(v.strip()) > max_block_translation_len(state["masked_by_index"][i]):
                 continue  # đầu ra bất thường (dài quá mức) → đoạn này đi fallback MT
             translations[i] = (v.strip(), source)
+        if source == "mock":  # không có lượt gọi LLM thật → không có chi phí để ghi
+            return {"translations_by_index": translations, "usage": None}
         usage = ImageUsage(
             provider=str(out.get("provider") or "unknown"),
             model=str(out.get("model_name") or "unknown"),
@@ -251,6 +276,13 @@ def build_image_translation_graph(
 
         glossary = None if is_guest else (state.get("glossary") or None)
         sem = asyncio.Semaphore(_FALLBACK_CONCURRENCY)
+
+        # SC-008: offline mock replaces only the real network MT (injected/patched doubles still run).
+        if fn is _REAL_FALLBACK_MT and _offline_mock_mode(state["ocr_engine_name"]):
+            mocked = _mock_translate_blocks([state["masked_by_index"][i] for i in pending], req.target_lang)
+            for k, i in enumerate(pending):
+                done[i] = (mocked[k], "free_mt" if is_guest else "mock")
+            return {"translations_by_index": done, "failed_indices": []}
 
         async def one(i: int) -> tuple[int, str | None]:
             async with sem:

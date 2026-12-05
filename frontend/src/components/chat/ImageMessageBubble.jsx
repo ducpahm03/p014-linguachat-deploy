@@ -15,6 +15,9 @@ function translateErrorText(err, ui) {
   return ui.imgTranslateFailed;
 }
 
+// Lỗi tạm thời (503 OCR_UNAVAILABLE, mạng, 5xx) mới đáng thử lại; 410/429/4xx thì không.
+const isRetryable = (err) => !err?.status || err.status >= 500;
+
 export default function ImageMessageBubble({ msg, onReply }) {
   const ctx = useContext(AppCtx);
   const isMe = msg.sender.id === 'me';
@@ -49,6 +52,11 @@ export default function ImageMessageBubble({ msg, onReply }) {
       setPanelOpen((v) => !v);
       return;
     }
+    await runTranslate();
+  };
+
+  // T067 (US4): cùng một lời gọi cho nút "Dịch ảnh" và nút "Thử lại" sau lỗi tạm thời.
+  const runTranslate = async () => {
     setState({ status: 'loading', result: null, error: null });
     const target = userLang.toLowerCase();
     try {
@@ -130,9 +138,21 @@ export default function ImageMessageBubble({ msg, onReply }) {
           </p>
         )}
         {state.status === 'error' && (
-          <p className="text-xs text-red-600 mt-1 px-1" role="alert">
-            {translateErrorText(state.error, ui)}
-          </p>
+          <div className="flex items-center gap-2 mt-1 px-1">
+            <p className="text-xs text-red-600" role="alert">
+              {translateErrorText(state.error, ui)}
+            </p>
+            {isRetryable(state.error) && !expired && (
+              <button
+                type="button"
+                onClick={runTranslate}
+                className="text-xs font-semibold text-brand-700 hover:underline"
+              >
+                <i className="fa-solid fa-rotate-right mr-1"></i>
+                {ui.imgRetry}
+              </button>
+            )}
+          </div>
         )}
         {state.result && panelOpen && <ImageTranslationPanel result={state.result} imageUrl={src} lang={userLang} />}
       </div>

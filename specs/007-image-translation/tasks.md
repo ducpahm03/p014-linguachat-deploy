@@ -208,22 +208,22 @@ description: "Task list for 007-image-translation"
 
 ### Tests for User Story 4 (viết trước, chạy ĐỎ)
 
-- [ ] T061 [P] [US4] [AI] Viết test ĐỎ trước T064–T065 trong `tests/benchmark/test_bm07_image_translation.py`:
+- [x] T061 [P] [US4] [AI] Viết test ĐỎ trước T064–T065 trong `tests/benchmark/test_bm07_image_translation.py`:
   - Chạy toàn bộ bộ fixture 3 lần với `OCR_ENGINE=fixture` và không có khóa LLM → JSON kết quả giống hệt nhau, `ocr_engine:"fixture"`, mọi đoạn cần dịch có `source:"mock"`.
   - `llm_fn` ngủ lâu hơn `llm_timeout_seconds` (`1.5s`) → 100% đoạn `fallback`, không exception.
   - P95 `latency_ms ≤ 5000` dưới mock.
   - Chi phí trung bình `≤ $0.02` với `usage` giả lập theo đơn giá `estimate_cost_usd`.
   - `OCR_ENGINE=none` → `OcrUnavailableError`.
   - Tesseract vượt `image_ocr_timeout_seconds` (monkeypatch) → `OcrUnavailableError`.
-- [ ] T062 [P] [US4] [BE] Viết e2e ĐỎ trước T066 trong `backend/test/image-translation-degraded.e2e-spec.ts`: bridge trả 503 hoặc quá `AI_IMAGE_TIMEOUT_MS` → 503 `OCR_UNAVAILABLE` cho cả 3 endpoint dịch; `releaseBudget` được gọi; khóa `inflight` bị xóa; ngay sau đó WebSocket `send_message` vẫn tạo được tin chữ
-- [ ] T063 [P] [US4] [FE] Viết test ĐỎ trước T067 trong `frontend/src/components/chat/__tests__/ChatBubble.degraded.test.jsx`: 503 `OCR_UNAVAILABLE` hiện "Dịch ảnh tạm thời không khả dụng" và cho phép thử lại; các tin chữ khác vẫn hiển thị bình thường
+- [x] T062 [P] [US4] [BE] Viết e2e ĐỎ trước T066 trong `backend/test/image-translation-degraded.e2e-spec.ts`: bridge trả 503 hoặc quá `AI_IMAGE_TIMEOUT_MS` → 503 `OCR_UNAVAILABLE` cho cả 3 endpoint dịch; `releaseBudget` được gọi; khóa `inflight` bị xóa; ngay sau đó WebSocket `send_message` vẫn tạo được tin chữ
+- [x] T063 [P] [US4] [FE] Viết test ĐỎ trước T067 trong `frontend/src/components/chat/__tests__/ChatBubble.degraded.test.jsx`: 503 `OCR_UNAVAILABLE` hiện "Dịch ảnh tạm thời không khả dụng" và cho phép thử lại; các tin chữ khác vẫn hiển thị bình thường
 
 ### Implementation for User Story 4
 
-- [ ] T064 [US4] [AI] Thêm chế độ dịch mock tất định vào `src/agents/image_translation_graph.py`: khi `ocr_engine` là fixture và không có khóa LLM dùng được (`_has_usable_key` trên mọi provider), dùng `_mock_translate_blocks` lấy bản dịch tham chiếu `references[target_lang]` từ `ground_truth.yaml` (nếu thiếu thì trả `"[{target_lang}] {text}"`), gắn `source="mock"`, `usage=None`. Xác nhận hết timeout của T021 thì mọi đoạn đi `fallback_mt` (không đặt thêm timeout thứ hai)
-- [ ] T065 [US4] [AI] Trong `src/main.py`, mở rộng `GET /health` trả thêm `"ocr_engine": "tesseract"|"fixture"|"none"` (từ `get_ocr_engine()`, không ném lỗi), để Render/Docker phát hiện thiếu Tesseract; xác nhận `OcrUnavailableError` từ timeout OCR được `internal_routes.py` ánh xạ thành 503 (cho T061 xanh)
-- [ ] T066 [US4] [BE] Trong `backend/src/image-translation/image-translation.service.ts`, đảm bảo nhánh lỗi và timeout của bridge luôn trả 503 `OCR_UNAVAILABLE`, `releaseBudget` và `clearInflight` chạy trong `finally`, không bắt nhầm lỗi 4xx thành 503 (cho T062 xanh)
-- [ ] T067 [P] [US4] [FE] Xử lý 503 `OCR_UNAVAILABLE` trong `frontend/src/components/chat/ChatBubble.jsx` (thông điệp + nút thử lại) (cho T063 xanh)
+- [x] T064 [US4] [AI] Thêm chế độ dịch mock tất định vào `src/agents/image_translation_graph.py`: khi `ocr_engine` là fixture và không có khóa LLM dùng được (`_has_usable_key` trên mọi provider), dùng `_mock_translate_blocks` lấy bản dịch tham chiếu `references[target_lang]` từ `ground_truth.yaml` (nếu thiếu thì trả `"[{target_lang}] {text}"`), gắn `source="mock"`, `usage=None`. Xác nhận hết timeout của T021 thì mọi đoạn đi `fallback_mt` (không đặt thêm timeout thứ hai)
+- [x] T065 [US4] [AI] Trong `src/main.py`, mở rộng `GET /health` trả thêm `"ocr_engine": "tesseract"|"fixture"|"none"` (từ `get_ocr_engine()`, không ném lỗi), để Render/Docker phát hiện thiếu Tesseract; xác nhận `OcrUnavailableError` từ timeout OCR được `internal_routes.py` ánh xạ thành 503 (cho T061 xanh)
+- [x] T066 [US4] [BE] Trong `backend/src/image-translation/image-translation.service.ts`, đảm bảo nhánh lỗi và timeout của bridge luôn trả 503 `OCR_UNAVAILABLE`, `releaseBudget` và `clearInflight` chạy trong `finally`, không bắt nhầm lỗi 4xx thành 503 (cho T062 xanh)
+- [x] T067 [P] [US4] [FE] Xử lý 503 `OCR_UNAVAILABLE` trong `frontend/src/components/chat/ChatBubble.jsx` (thông điệp + nút thử lại) (cho T063 xanh)
 - [x] T068 [P] [US4] [FS] Xử lý 503 `OCR_UNAVAILABLE` trong `extension/background.js` → `LC_IMAGE_TRANSLATE_ERROR` với thông điệp "Dịch ảnh tạm thời không khả dụng" (bổ sung case vào `extension/tests/image-translate.test.mjs`)
 
 **Checkpoint**: T061–T063 xanh. Toàn bộ test và eval chạy ở chế độ fixture không cần mạng (SC-008).
