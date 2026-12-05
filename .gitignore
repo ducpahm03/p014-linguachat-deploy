@@ -58,3 +58,6 @@ out/
 # AI logs — tracked structure, ignored content
 .ai-log/*.jsonl
 .ai-log/archive/
+
+# Vitest cache when running extension tests from the repo root
+.vite/

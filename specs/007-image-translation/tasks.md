@@ -137,10 +137,10 @@ description: "Task list for 007-image-translation"
 
 ### Tests for User Story 2 (viết trước, chạy ĐỎ)
 
-- [ ] T045 [P] [US2] [BE] Viết e2e ĐỎ trước T047 trong `backend/test/extension-image.e2e-spec.ts`:
+- [x] T045 [P] [US2] [BE] Viết e2e ĐỎ trước T047 trong `backend/test/extension-image.e2e-spec.ts`:
   - `POST /api/v1/extension/translate-image` (JWT, multipart): thiếu `target_lang` hoặc `target_lang` ngoài `vi|en|ja` → 400; `platform` ngoài `messenger|zalo|discord|telegram|web` → 400; bridge nhận `tier:"vip"`, `room_id: "ext:{user_id}"`, `cache_ttl_seconds:1800`; `LlmUsageLog.message_id = null`; tài khoản `LOCKED` → 403.
   - `POST /api/v1/extension/guest/translate-image` (không JWT): thiếu `X-LC-Install-Id` hoặc không phải UUID v4 → 400; bridge nhận `tier:"guest"`, `room_id: "ext:guest:{install_id}"`, `sender_id: "guest"`; không gọi `reserveBudget`, không ghi `LlmUsageLog`; yêu cầu thứ 4/60s → 429 kèm `retry_after_seconds` và header `Retry-After`.
-- [ ] T046 [P] [US2] [FS] Viết test ĐỎ trước T049–T051 trong `extension/tests/image-translate.test.mjs` (Vitest + jsdom, mock `chrome.*` theo cách của `extension/tests/extension.test.mjs`):
+- [x] T046 [P] [US2] [FS] Viết test ĐỎ trước T049–T051 trong `extension/tests/image-translate.test.mjs` (Vitest + jsdom, mock `chrome.*` theo cách của `extension/tests/extension.test.mjs`):
   - `contextMenus.create` với `contexts:["image"]`.
   - Thứ tự lấy ảnh: `data:`/`blob:` qua `LC_IMAGE_READ_BLOB`, rồi `fetch(srcUrl)`, rồi `captureVisibleTab` + cắt theo `rect × dpr`. Cả 3 bước lỗi → gửi `LC_IMAGE_TRANSLATE_ERROR` và **không** gọi API.
   - Có phiên VIP → endpoint VIP kèm JWT; không có → endpoint Guest kèm `X-LC-Install-Id` được sinh một lần và lưu trong `chrome.storage.local`.
@@ -150,22 +150,22 @@ description: "Task list for 007-image-translation"
 
 ### Implementation for User Story 2
 
-- [ ] T047 [US2] [BE] Thêm `POST extension/translate-image` và `POST extension/guest/translate-image` (`@Public()`) vào `backend/src/image-translation/image-translation.controller.ts`. Tạo `backend/src/image-translation/dto/extension-image.dto.ts` (`target_lang` `IsIn(['vi','en','ja'])` bắt buộc; `platform` `IsIn(['messenger','zalo','discord','telegram','web'])` mặc định `web`). Kiểm tra header `X-LC-Install-Id` bằng `isUUID(v, 4)`. Ánh xạ `platform` → `extension_messenger|extension_zalo|extension_discord|chrome_extension`. VIP: `rateScope "user"`; Guest: `rateScope "guest"` theo `install_id`, bỏ qua ngân sách và usage log. Cả hai `cacheTtlSeconds 1800`. Mục tiêu: T045 xanh
-- [ ] T048 [P] [US2] [FS] Sửa `extension/manifest.json`: thêm `contextMenus`, `activeTab`, `scripting` vào `permissions`; thêm `https://*.fbcdn.net/*`, `https://cdn.discordapp.com/*`, `https://media.discordapp.net/*`, `https://*.zdn.vn/*` vào `host_permissions`; khai báo content script `image-translate.js` + `style.css` cho các trang chat đã hỗ trợ. **Không** thêm `<all_urls>`
-- [ ] T049 [US2] [FS] Sửa `extension/background.js`:
+- [x] T047 [US2] [BE] Thêm `POST extension/translate-image` và `POST extension/guest/translate-image` (`@Public()`) vào `backend/src/image-translation/image-translation.controller.ts`. Tạo `backend/src/image-translation/dto/extension-image.dto.ts` (`target_lang` `IsIn(['vi','en','ja'])` bắt buộc; `platform` `IsIn(['messenger','zalo','discord','telegram','web'])` mặc định `web`). Kiểm tra header `X-LC-Install-Id` bằng `isUUID(v, 4)`. Ánh xạ `platform` → `extension_messenger|extension_zalo|extension_discord|chrome_extension`. VIP: `rateScope "user"`; Guest: `rateScope "guest"` theo `install_id`, bỏ qua ngân sách và usage log. Cả hai `cacheTtlSeconds 1800`. Mục tiêu: T045 xanh
+- [x] T048 [P] [US2] [FS] Sửa `extension/manifest.json`: thêm `contextMenus`, `activeTab`, `scripting` vào `permissions`; thêm `https://*.fbcdn.net/*`, `https://cdn.discordapp.com/*`, `https://media.discordapp.net/*`, `https://*.zdn.vn/*` vào `host_permissions`; khai báo content script `image-translate.js` + `style.css` cho các trang chat đã hỗ trợ. **Không** thêm `<all_urls>`
+- [x] T049 [US2] [FS] Sửa `extension/background.js`:
   - Tạo context menu "Dịch ảnh với LinguaChat" trong `chrome.runtime.onInstalled`.
   - Trong `contextMenus.onClicked`: nếu tab chưa có content script thì chèn `image-translate.js` bằng `chrome.scripting.executeScript`, rồi gửi `LC_IMAGE_TRANSLATE_START`.
   - Thêm `acquireImage(srcUrl, tabId)` lấy ảnh theo 3 bước của R7 (cắt bằng `OffscreenCanvas`).
   - Thêm `getOrCreateInstallId()`.
   - Gọi endpoint VIP hoặc Guest bằng `FormData`; dùng lại `normalizeBackendError` và `downgradeToGuest`.
   - Gửi `LC_IMAGE_TRANSLATE_RESULT` / `LC_IMAGE_TRANSLATE_ERROR` theo contracts/image-translation-api.md §6.
-- [ ] T050 [P] [US2] [FS] Tạo content script `extension/image-translate.js`:
+- [x] T050 [P] [US2] [FS] Tạo content script `extension/image-translate.js`:
   - Nghe `contextmenu` ở capture phase để nhớ `<img>` vừa chuột phải.
   - Trả lời `LC_IMAGE_READ_BLOB` (fetch `blob:`/`data:` → base64) và `LC_IMAGE_ELEMENT_RECT`.
   - Hiện huy hiệu đang xử lý cạnh ảnh; vẽ panel danh sách và overlay theo `%`, căn lại bằng `ResizeObserver` cùng sự kiện `scroll`/`resize`.
   - Có nút bật/tắt và sao chép; với Guest, hiện dải "Dịch AI ngữ cảnh & Glossary — Cần đăng nhập tài khoản LinguaChat" và nút "Đăng nhập qua Web" gửi `OPEN_WEB_LOGIN`.
-- [ ] T051 [P] [US2] [FS] Thêm style `.lc-img-*` (badge, panel, overlay, dải thông báo khóa VIP, nhãn tin cậy thấp) vào `extension/style.css`, không ảnh hưởng selector hiện có
-- [ ] T052 [US2] [FS] Cập nhật `extension/README.md`: hướng dẫn dùng "Dịch ảnh với LinguaChat", giải thích quyền mới (`contextMenus`, `activeTab`, `scripting`, các host CDN) và giới hạn Guest 3 ảnh/phút
+- [x] T051 [P] [US2] [FS] Thêm style `.lc-img-*` (badge, panel, overlay, dải thông báo khóa VIP, nhãn tin cậy thấp) vào `extension/style.css`, không ảnh hưởng selector hiện có
+- [x] T052 [US2] [FS] Cập nhật `extension/README.md`: hướng dẫn dùng "Dịch ảnh với LinguaChat", giải thích quyền mới (`contextMenus`, `activeTab`, `scripting`, các host CDN) và giới hạn Guest 3 ảnh/phút
 
 **Checkpoint**: Kịch bản §4.2 trong quickstart chạy được. T045–T046 xanh. US1 vẫn xanh.
 
@@ -194,7 +194,7 @@ description: "Task list for 007-image-translation"
 - [x] T057 [US3] [AI] Hoàn thiện `src/agents/image_translation_graph.py` để T053 xanh: đặt `pii_masked` và `safety_warning` theo từng đoạn; gọi `fallback_fn` / `free_mt` chỉ với chuỗi đã che; thêm helper `_log_image_request()` chỉ ghi `request_id`, `image_sha256[:12]`, `size_bytes`, `width×height`, `total_blocks`, `tier`, số đoạn theo nguồn, `latency_ms`, `cost_usd` (FR-018)
 - [x] T058 [US3] [BE] Rà `backend/src/image-translation/image-translation.service.ts` và `image-translation.controller.ts`: log chỉ dùng siêu dữ liệu (id, kích thước, `sha256[:12]`, tier, trạng thái, độ trễ), giữ multer ở `memoryStorage` và không ghi đĩa, thông điệp lỗi không chèn nội dung người dùng (cho T054 xanh)
 - [x] T059 [P] [US3] [FE] Thêm huy hiệu cảnh báo an toàn và trạng thái "Không dịch được đoạn này" vào `frontend/src/components/chat/ImageTranslationPanel.jsx` (cho T055 xanh)
-- [ ] T060 [P] [US3] [FS] Thêm huy hiệu cảnh báo an toàn và trạng thái đoạn lỗi vào panel/overlay trong `extension/image-translate.js` (bổ sung case vào `extension/tests/image-translate.test.mjs`) — **Chờ T050 (US2)**: `extension/image-translate.js` chưa tồn tại.
+- [x] T060 [P] [US3] [FS] Thêm huy hiệu cảnh báo an toàn và trạng thái đoạn lỗi vào panel/overlay trong `extension/image-translate.js` (bổ sung case vào `extension/tests/image-translate.test.mjs`)
 
 **Checkpoint**: T053–T055 xanh. BM-06 hiện có (`tests/benchmark/test_bm06_pii_and_injection_safety.py`) vẫn xanh.
 
@@ -224,7 +224,7 @@ description: "Task list for 007-image-translation"
 - [ ] T065 [US4] [AI] Trong `src/main.py`, mở rộng `GET /health` trả thêm `"ocr_engine": "tesseract"|"fixture"|"none"` (từ `get_ocr_engine()`, không ném lỗi), để Render/Docker phát hiện thiếu Tesseract; xác nhận `OcrUnavailableError` từ timeout OCR được `internal_routes.py` ánh xạ thành 503 (cho T061 xanh)
 - [ ] T066 [US4] [BE] Trong `backend/src/image-translation/image-translation.service.ts`, đảm bảo nhánh lỗi và timeout của bridge luôn trả 503 `OCR_UNAVAILABLE`, `releaseBudget` và `clearInflight` chạy trong `finally`, không bắt nhầm lỗi 4xx thành 503 (cho T062 xanh)
 - [ ] T067 [P] [US4] [FE] Xử lý 503 `OCR_UNAVAILABLE` trong `frontend/src/components/chat/ChatBubble.jsx` (thông điệp + nút thử lại) (cho T063 xanh)
-- [ ] T068 [P] [US4] [FS] Xử lý 503 `OCR_UNAVAILABLE` trong `extension/background.js` → `LC_IMAGE_TRANSLATE_ERROR` với thông điệp "Dịch ảnh tạm thời không khả dụng" (bổ sung case vào `extension/tests/image-translate.test.mjs`)
+- [x] T068 [P] [US4] [FS] Xử lý 503 `OCR_UNAVAILABLE` trong `extension/background.js` → `LC_IMAGE_TRANSLATE_ERROR` với thông điệp "Dịch ảnh tạm thời không khả dụng" (bổ sung case vào `extension/tests/image-translate.test.mjs`)
 
 **Checkpoint**: T061–T063 xanh. Toàn bộ test và eval chạy ở chế độ fixture không cần mạng (SC-008).
 
