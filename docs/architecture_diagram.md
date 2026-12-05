@@ -37,6 +37,30 @@ graph LR
     DB --> Edit
 ```
 
+## Image Translation Flow (`007-image-translation`)
+
+Ảnh gửi trong web chat (bấm "Dịch ảnh") hoặc từ Extension (chuột phải → "Dịch ảnh") đi qua NestJS rồi vào graph riêng `src/agents/image_translation_graph.py`. Ảnh **không** tự dịch khi gửi.
+
+```mermaid
+graph LR
+    Client([Web chat / Extension]) -->|multipart hoặc message_id| Nest[NestJS ImageTranslationService<br/>rate limit, ngân sách, kiểm tra thành viên/hạn]
+    Nest -->|POST /internal/v1/translate-image| Cache{Cache sha256<br/>+ target_lang + tier}
+    Cache -->|Hit| Done((Kết quả))
+    Cache -->|Miss| OCR[OCR<br/>Tesseract / fixture]
+    OCR -->|không có OCR / quá hạn| E503[503 OCR_UNAVAILABLE]
+    OCR --> Guard[guardrail_and_filter<br/>mask PII có hoàn nguyên<br/>chặn prompt injection]
+    Guard --> Gloss[retrieve_glossary<br/>chỉ VIP]
+    Gloss --> LLM[translate_blocks<br/>LLM, JSON strict, kiểm độ dài]
+    LLM -->|đoạn lỗi / timeout| FB[fallback_mt<br/>Google MT miễn phí]
+    LLM --> Fin[finalize<br/>unmask PII, status OK/PARTIAL]
+    FB --> Fin
+    Fin --> Done
+```
+
+- Guest (Extension không đăng nhập): bỏ qua LLM và glossary, chỉ dùng MT miễn phí; kết quả có `locked_features`.
+- Lỗi một phần đoạn chữ → `200` với `status: "PARTIAL"`, không trả `500`.
+- `GET /health` của AI service báo `ocr_engine` (`tesseract` / `fixture` / `none`).
+
 ## Component Details
 
 | Component | Technology | Purpose |

@@ -234,11 +234,11 @@ description: "Task list for 007-image-translation"
 
 **Purpose**: Tài liệu, hợp đồng dùng chung, đo đạc thật và kiểm tra cuối
 
-- [ ] T069 [P] [BE] Cập nhật `specs/002-webapp-mvp/contracts/websocket-events.md` (sự kiện `message_created` có `msg_type:"IMAGE"` và trường `image`) và `specs/002-webapp-mvp/contracts/openapi.yaml` (5 endpoint mới theo `contracts/image-translation-api.md`) (constitution §III)
-- [ ] T070 [P] [AI] Cập nhật tài liệu: `docs/DEPLOY.md` (Tesseract trong Docker, `OCR_ENGINE`, kiểm tra `/health`), `README.md` (cài Tesseract cho dev theo quickstart §1.2), `PROJECT_CONTEXT.md` mục Agent flow (thêm `image_translation_graph`) và `docs/architecture_diagram.md` (luồng dịch ảnh)
+- [x] T069 [P] [BE] Cập nhật `specs/002-webapp-mvp/contracts/websocket-events.md` (sự kiện `message_created` có `msg_type:"IMAGE"` và trường `image`) và `specs/002-webapp-mvp/contracts/openapi.yaml` (5 endpoint mới theo `contracts/image-translation-api.md`) (constitution §III)
+- [x] T070 [P] [AI] Cập nhật tài liệu: `docs/DEPLOY.md` (Tesseract trong Docker, `OCR_ENGINE`, kiểm tra `/health`), `README.md` (cài Tesseract cho dev theo quickstart §1.2), `PROJECT_CONTEXT.md` mục Agent flow (thêm `image_translation_graph`) và `docs/architecture_diagram.md` (luồng dịch ảnh)
 - [ ] T071 [AI] Chạy `python eval/image_translation_eval.py` với `OCR_ENGINE=tesseract` (Docker hoặc máy có Tesseract) để đo SC-001 và SC-003 thật; lưu kết quả vào `eval/results/` và ghi tóm tắt (đạt/không đạt từng ngưỡng) vào `docs/testing_strategy.md`. Nếu SC-001 không đạt thì mở issue đánh giá RapidOCR qua cổng `OcrEngine` (R1)
 - [ ] T072 [P] [FS] Kiểm tra kích thước ảnh Docker AI sau T002 (`docker image ls`) và RAM khi OCR ảnh `ja` 2000px (`docker stats`), đảm bảo dưới 512 MB của Render free; ghi số đo vào `docs/DEPLOY.md`
-- [ ] T073 Chạy lint và build toàn bộ: `make lint` (ruff), `cd backend; npm run lint` (`tsc --noEmit`), `cd frontend; npm run build` (frontend chưa có script lint); sửa mọi cảnh báo do feature này gây ra
+- [x] T073 Chạy lint và build toàn bộ: `make lint` (ruff), `cd backend; npm run lint` (`tsc --noEmit`), `cd frontend; npm run build` (frontend chưa có script lint); sửa mọi cảnh báo do feature này gây ra
 - [ ] T074 [P] [FE] Tổ chức buổi thử nghiệm SC-007 với ít nhất 5 người: mỗi người nhận 1 ảnh ngoại ngữ trong phòng chat và trả lời 2 câu hỏi về nội dung ảnh. Bấm giờ từ lúc bấm "Dịch ảnh" đến lúc trả lời đúng (đạt nếu `≥ 80%` người trả lời đúng trong `≤ 30s`). Ghi kịch bản và kết quả vào `docs/testing_strategy.md`
 - [ ] T075 Chạy toàn bộ kiểm chứng trong `specs/007-image-translation/quickstart.md` (§2 test, §3 eval, §4 thủ công), sau đó chạy `/speckit-converge` và đạt **Converged** (constitution, "Cổng hoàn thành")
 

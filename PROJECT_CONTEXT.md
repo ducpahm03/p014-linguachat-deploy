@@ -15,6 +15,7 @@
 
 - **Source of truth kỹ thuật**: code trong `src/`. File `.md` chỉ tóm tắt — khi mâu thuẫn, **CODE WINS**.
 - **Agent flow**: `src/agents/graph.py` (detect_lang → retrieve_glossary → translate → validate_and_align → finalize).
+- **Image flow** (`007-image-translation`): `src/agents/image_translation_graph.py` (ocr → guardrail_and_filter [mask PII + chặn prompt injection] → retrieve_glossary → translate_blocks [LLM, JSON strict] → fallback_mt → finalize). OCR qua cổng `src/services/ocr/` (`OCR_ENGINE=auto|tesseract|fixture|none`); `fixture` + không có khóa LLM = mock offline, tất định.
 - **Prompts**: `prompts/*.md` (external, `{{placeholder}}`).
 - **Safety**: `nodes/safety_node.py` (bảo vệ quyền riêng tư tin nhắn, lọc nội dung lừa đảo/nhạy cảm theo ViHSD/PhishTank).
 

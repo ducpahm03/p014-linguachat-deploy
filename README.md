@@ -66,6 +66,16 @@ powershell -ExecutionPolicy Bypass -File scripts\setup_hooks.ps1
 uvicorn src.main:app --reload --port 8000
 ```
 
+### 🖼️ Dịch chữ trong ảnh (OCR) — tùy chọn cho dev
+
+- **Không cần cài gì** để chạy test/eval: đặt `OCR_ENGINE=fixture` (OCR giả lập theo sha256 ảnh mẫu, không gọi mạng khi không có khóa LLM).
+- **OCR thật**: cài Tesseract 5 kèm gói `vie`, `jpn`, rồi đặt `OCR_ENGINE=auto` (hoặc `tesseract`):
+  - Windows: bộ cài UB-Mannheim (tick *Vietnamese*, *Japanese*), đặt `TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe`
+  - Ubuntu/WSL: `sudo apt-get install tesseract-ocr tesseract-ocr-vie tesseract-ocr-jpn`
+  - macOS: `brew install tesseract tesseract-lang`
+- Kiểm tra: `tesseract --list-langs` có `eng`, `vie`, `jpn`; `GET /health` trả `"ocr_engine": "tesseract"`.
+- Docker đã cài sẵn Tesseract. Chi tiết: [`specs/007-image-translation/quickstart.md`](specs/007-image-translation/quickstart.md).
+
 - Swagger UI: `http://localhost:8000/docs`
 - Kiến trúc hệ thống: xem [`ARCHITECTURE.md`](ARCHITECTURE.md) và [`docs/architecture_diagram.md`](docs/architecture_diagram.md)
 - Chiến lược kiểm thử: xem [`docs/testing_strategy.md`](docs/testing_strategy.md)

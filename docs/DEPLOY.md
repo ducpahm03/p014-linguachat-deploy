@@ -57,6 +57,12 @@ Trong repo đã có sẵn [`render.yaml`](../render.yaml) và 2 `Dockerfile`. B�
   - `GEMINI_API_KEY` hoặc `OPENAI_API_KEY` = *(key LLM thật của bạn)*
   - `LLM_TIMEOUT_SECONDS=1.5`
   - `ENABLE_EXTERNAL_MT_FALLBACK=true`
+  - `OCR_ENGINE=tesseract` *(dịch ảnh, `007-image-translation`; `auto` cũng được — chọn Tesseract nếu có, không thì báo `none`)*
+  - `IMAGE_OCR_TIMEOUT_SECONDS=2.5` *(tùy chọn; quá hạn → 503 `OCR_UNAVAILABLE`, chat chữ vẫn chạy bình thường)*
+
+> **Tesseract trong Docker (dịch ảnh):** `./Dockerfile` đã `apt-get install tesseract-ocr tesseract-ocr-vie tesseract-ocr-jpn`, không cần cấu hình thêm. Sau deploy, kiểm tra `GET /health` trả `"ocr_engine": "tesseract"`. Nếu thấy `"none"` thì image thiếu Tesseract hoặc `OCR_ENGINE=none`: tính năng dịch ảnh trả 503 `OCR_UNAVAILABLE` nhưng phần còn lại vẫn hoạt động. **Không** đặt `OCR_ENGINE=fixture` trên production (chỉ dùng cho test/eval).
+>
+> *Số đo dung lượng image và RAM khi OCR ảnh `ja` 2000px (T072) chưa có — cần đo bằng `docker image ls` / `docker stats` trên máy có Docker, đảm bảo dưới 512 MB của Render free.*
   - `CORS_ORIGINS=https://<backend-domain>.onrender.com,https://<ten-app>.vercel.app`
 
 Sau khi deploy xong, ghi lại URL dạng `https://linguachat-ai-service.onrender.com`.
