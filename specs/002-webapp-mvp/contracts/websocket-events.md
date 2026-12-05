@@ -80,6 +80,27 @@ Phát ngay lập tức cho phòng chat.
 }
 ```
 
+**Mở rộng tương thích ngược — tin nhắn ảnh (`007-image-translation`)**: tin ảnh được tạo qua REST `POST /api/v1/conversations/:id/images` (multipart, xem [specs/007-image-translation/contracts/image-translation-api.md §1](../../007-image-translation/contracts/image-translation-api.md)), rồi phát cùng sự kiện `message_created` với `msg_type: "IMAGE"`, `source_lang: "und"` và thêm trường `image`:
+```json
+{
+  "client_temp_id": "tmp-123",
+  "message_id": "6f1c…",
+  "conversation_id": "a2b…",
+  "sender": { "id": "u1", "display_name": "Lan" },
+  "msg_type": "IMAGE",
+  "content": "Báo giá tháng 12",
+  "image": { "url": "/api/v1/messages/6f1c…/image", "mime_type": "image/webp", "width": 1536, "height": 2048 },
+  "source_lang": "und",
+  "thread_id": null,
+  "reply_to_id": null,
+  "created_at": "2026-12-05T08:12:44.120Z"
+}
+```
+- `content` là chú thích (có thể rỗng). Chú thích có chữ được dịch qua `message_translated` như tin chữ; `source_lang` của tin ảnh vẫn là `null` trong DB.
+- `image.url` cần JWT: client tải bằng `fetch` có header `Authorization` rồi dùng `blob:` URL.
+- Client cũ không biết `IMAGE` thì bỏ qua `image` và hiển thị `content`.
+- Ảnh **không** tự dịch khi gửi; người xem bấm "Dịch ảnh" (`POST /api/v1/messages/:id/translate-image`).
+
 ### `message_translated` *(Luồng 1 — Hiển thị tức thì)*
 Phát riêng cho từng thành viên có `preferred_lang !== source_lang` **và** `source_lang !== "und"`.  
 *(Nếu `source_lang === "und"` hoặc trùng ngôn ngữ người nhận, server không phát `message_translated` — client hiển thị nguyên văn tin gốc.)*

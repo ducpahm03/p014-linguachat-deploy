@@ -46,6 +46,81 @@ const http = async (path, method = 'GET', body) => {
   return res.json();
 };
 
+/* =========== Ảnh trong chat (007-image-translation, US1) =========== */
+const authHeader = () => {
+  const token = localStorage.getItem('lc_token') || '';
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+// Lỗi giữ status, code và retry_after_seconds (429) để UI hiển thị đúng thông báo.
+const toApiError = async (res) => {
+  const body = await res.json().catch(() => ({}));
+  const err = new Error(body.message || `HTTP ${res.status}`);
+  err.status = res.status;
+  err.code = body.code || null;
+  const header = res.headers?.get?.('Retry-After');
+  const retry = body.retry_after_seconds ?? (header != null ? Number(header) : null);
+  err.retry_after_seconds = Number.isFinite(retry) ? retry : null;
+  return err;
+};
+
+// POST /conversations/:id/images (multipart) — contracts/image-translation-api.md §1
+export const sendImageMessage = async (conversationId, blob, { caption, width, height, clientTempId, replyToId, filename } = {}) => {
+  const form = new FormData();
+  const ext = (blob.type || 'image/jpeg').split('/')[1] || 'jpg';
+  form.append('image', blob, filename || `image.${ext}`);
+  if (caption && caption.trim()) form.append('caption', caption.trim());
+  if (width) form.append('width', String(width));
+  if (height) form.append('height', String(height));
+  if (clientTempId) form.append('client_temp_id', clientTempId);
+  if (replyToId) form.append('reply_to_id', replyToId);
+  const res = await fetch(`${CONFIG.API_URL}/conversations/${conversationId}/images`, {
+    method: 'POST',
+    headers: authHeader(),
+    body: form,
+  });
+  if (!res.ok) throw await toApiError(res);
+  return res.json();
+};
+
+// GET /messages/:id/image cần JWT → tải bằng fetch rồi hiển thị qua blob: URL (cache theo message).
+const imageUrlCache = new Map();
+
+export const fetchMessageImage = (messageId) => {
+  if (!imageUrlCache.has(messageId)) {
+    const pending = (async () => {
+      const res = await fetch(`${CONFIG.API_URL}/messages/${messageId}/image`, { headers: authHeader() });
+      if (!res.ok) throw await toApiError(res);
+      return URL.createObjectURL(await res.blob());
+    })();
+    pending.catch(() => imageUrlCache.delete(messageId));
+    imageUrlCache.set(messageId, pending);
+  }
+  return imageUrlCache.get(messageId);
+};
+
+// Giải phóng blob: URL khi rời phòng (hoặc toàn bộ khi gọi không tham số).
+export const clearImageCache = (messageIds) => {
+  const ids = messageIds ? [...messageIds] : [...imageUrlCache.keys()];
+  for (const id of ids) {
+    const pending = imageUrlCache.get(id);
+    if (!pending) continue;
+    imageUrlCache.delete(id);
+    pending.then((url) => URL.revokeObjectURL(url)).catch(() => {});
+  }
+};
+
+// POST /messages/:id/translate-image — §3; bỏ target_lang để dùng preferred_lang.
+export const translateImage = async (messageId, targetLang) => {
+  const res = await fetch(`${CONFIG.API_URL}/messages/${messageId}/translate-image`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(targetLang ? { target_lang: String(targetLang).toLowerCase() } : {}),
+  });
+  if (!res.ok) throw await toApiError(res);
+  return res.json();
+};
+
 /* =========== API Services Khớp Chuẩn Backend NestJS =========== */
 export const api = {
   // POST /auth/login

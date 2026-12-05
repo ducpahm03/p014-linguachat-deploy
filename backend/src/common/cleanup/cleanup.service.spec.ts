@@ -27,6 +27,9 @@ describe('CleanupService (US2-10 & FR-013) — T047', () => {
       llmUsageLog: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      messageAttachment: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
     };
 
     const service = new CleanupService(prisma);
@@ -38,6 +41,9 @@ describe('CleanupService (US2-10 & FR-013) — T047', () => {
     expect(prisma.feedback.deleteMany).toHaveBeenCalled();
     expect(prisma.translation.deleteMany).toHaveBeenCalled();
     expect(prisma.message.deleteMany).toHaveBeenCalled();
+    expect(prisma.messageAttachment.deleteMany).toHaveBeenCalledWith({
+      where: { message_id: { in: ['msg-exp-1'] } },
+    });
     expect(prisma.conversationMemory.deleteMany).toHaveBeenCalled();
     expect(prisma.llmUsageLog.updateMany).toHaveBeenCalled();
   });

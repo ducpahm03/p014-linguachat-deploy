@@ -2,6 +2,7 @@ import { useState, useContext } from 'react';
 import { AppCtx } from '../../contexts/AppContext';
 import { Avatar, Tag } from '../ui/Common';
 import { getUiStrings } from '../../lib/i18n';
+import ImageMessageBubble from './ImageMessageBubble';
 
 const LANG_LABELS = {
   VI: 'Tiếng Việt',
@@ -111,6 +112,7 @@ export default function ChatBubble({ msg, mode, onReply, onEdit, onRetry, onClar
   const [clarifyInput, setClarifyInput] = useState('');
 
   if (msg.gif) return <GifBubble msg={msg} isMe={isMe} />;
+  if (msg.msgType === 'IMAGE') return <ImageMessageBubble msg={msg} onReply={onReply} />;
 
   const userLang = (ctx.me?.lang || msg.lang || 'EN').toUpperCase();
   const ui = getUiStrings(userLang);

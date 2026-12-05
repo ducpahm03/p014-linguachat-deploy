@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppCtx } from './contexts/AppContext';
 import { GLOSSARY0 } from './data/mockData';
-import { api, connectSocket, joinSocketConversation, sendSocketMessage, CONFIG } from './services/api';
+import { api, connectSocket, joinSocketConversation, sendSocketMessage, sendImageMessage, clearImageCache, CONFIG } from './services/api';
+import { resizeForUpload } from './lib/imageResize';
 import { getUiStrings } from './lib/i18n';
 import { Toast } from './components/ui/Common';
 import LoginScreen from './components/auth/LoginScreen';
@@ -72,6 +73,20 @@ function mapConversationToRoom(conv, currentUser) {
   };
 }
 
+// 007-image-translation: URL ảnh luôn theo contract §2 (tải bằng fetch có JWT, không gắn thẳng vào <img>).
+function mapImageFields(msgType, id, image) {
+  if (msgType !== 'IMAGE') return { msgType: msgType || 'TEXT', image: null };
+  return {
+    msgType: 'IMAGE',
+    image: {
+      url: image?.url || `/api/v1/messages/${id}/image`,
+      mime_type: image?.mime_type || null,
+      width: image?.width ?? null,
+      height: image?.height ?? null,
+    },
+  };
+}
+
 function mapMessageFromApi(msg, currentUser) {
   const isMe = msg.sender_id === currentUser?.id;
   const translationsMap = {};
@@ -90,8 +105,9 @@ function mapMessageFromApi(msg, currentUser) {
     sender: isMe
       ? { id: 'me', name: currentUser?.name || msg.sender?.display_name || 'Tôi' }
       : { id: msg.sender_id, name: msg.sender?.display_name || 'Thành viên' },
-    originalText: msg.content,
+    originalText: msg.content || '',
     originalLang: (msg.source_lang || 'und').toUpperCase(),
+    ...mapImageFields(msg.msg_type, msg.id, msg.image || msg.attachment),
     translations: Object.keys(translationsMap).length > 0 ? translationsMap : null,
     translationId: firstTrans?.id || null,
     engine: firstTrans?.engine || null,
@@ -251,6 +267,7 @@ export default function App() {
       });
     return () => {
       cancelled = true;
+      clearImageCache();
     };
   }, [userId, roomId, toast]);
 
@@ -317,8 +334,10 @@ export default function App() {
           sender: isMe
             ? { id: 'me', name: currentUser?.name || 'Tôi' }
             : { id: payload.sender?.id || 'other', name: payload.sender?.display_name || 'Thành viên' },
-          originalText: payload.content,
+          originalText: payload.content || '',
           originalLang: (payload.source_lang || 'und').toUpperCase(),
+          ...mapImageFields(payload.msg_type, payload.message_id, payload.image),
+          pending: false,
           translations: null,
           translationId: null,
           failed: false,
@@ -331,7 +350,11 @@ export default function App() {
         setMessages((prev) => {
           if (prev.some((m) => m.id === incoming.id)) return prev;
           if (payload.client_temp_id && prev.some((m) => m.id === payload.client_temp_id)) {
-            return prev.map((m) => (m.id === payload.client_temp_id ? { ...m, ...incoming } : m));
+            return prev.map((m) =>
+              m.id === payload.client_temp_id
+                ? { ...m, ...incoming, image: incoming.image && m.image?.localUrl ? { ...incoming.image, localUrl: m.image.localUrl } : incoming.image }
+                : m,
+            );
           }
           return [...prev, incoming];
         });
@@ -494,6 +517,69 @@ export default function App() {
     toast(aiOn ? 'Đã tắt AI: tin gửi đi sẽ không được dịch' : 'Đã bật AI dịch');
   };
 
+  // T041 (007-image-translation): mỗi file → resize → POST /conversations/:id/images, hiện tin tạm theo client_temp_id.
+  const sendImages = async (room, files, { caption, replyTo } = {}) => {
+    const t = getUiStrings(settings?.lang || user?.lang);
+    const list = [...(files || [])];
+    for (let i = 0; i < list.length; i += 1) {
+      let resized;
+      try {
+        resized = await resizeForUpload(list[i]);
+      } catch (err) {
+        toast(err?.code === 'IMAGE_TOO_LARGE' ? t.imgUploadTooLarge : t.imgUploadInvalid);
+        continue;
+      }
+      const tempId = `tmp-img-${Date.now()}-${i}`;
+      const localUrl = URL.createObjectURL(resized.blob);
+      const cap = i === 0 ? (caption || '').trim() : '';
+      const replyId = i === 0 && replyTo?.id && !String(replyTo.id).startsWith('tmp-') ? replyTo.id : null;
+      setMessages((p) => [
+        ...p,
+        {
+          roomId: room.id,
+          id: tempId,
+          msgType: 'IMAGE',
+          image: { localUrl, mime_type: resized.mime_type, width: resized.width, height: resized.height },
+          pending: true,
+          sender: { id: 'me', name: user?.name || 'Tôi' },
+          originalText: cap,
+          originalLang: 'UND',
+          translations: null,
+          failed: false,
+          aiOff: !aiOn,
+          lang: room.lang,
+          thread: null,
+          time: now(),
+        },
+      ]);
+      try {
+        const res = await sendImageMessage(room.id, resized.blob, {
+          caption: cap,
+          width: resized.width,
+          height: resized.height,
+          clientTempId: tempId,
+          replyToId: replyId,
+        });
+        // message_created có thể đã tới trước (đã thay tin tạm) — khi đó không làm gì.
+        setMessages((p) =>
+          p.some((m) => m.id === res.message_id)
+            ? p.filter((m) => m.id !== tempId)
+            : p.map((m) =>
+                m.id === tempId
+                  ? { ...m, id: res.message_id, pending: false, image: { ...m.image, url: res.image?.url }, createdAt: res.created_at }
+                  : m,
+              ),
+        );
+      } catch (err) {
+        setMessages((p) => p.filter((m) => m.id !== tempId));
+        URL.revokeObjectURL(localUrl);
+        if (err?.code === 'IMAGE_TOO_LARGE') toast(t.imgUploadTooLarge);
+        else if (err?.code === 'INVALID_IMAGE') toast(t.imgUploadInvalid);
+        else toast(err?.status === 429 && err?.message ? err.message : t.imgUploadFailed);
+      }
+    }
+  };
+
   const sendGif = (room, gif) => {
     const m = {
       roomId: room.id,
@@ -646,6 +732,7 @@ export default function App() {
             aiOn={aiOn}
             toggleAI={toggleAI}
             sendGif={sendGif}
+            sendImages={sendImages}
             theme={settings.theme || 'slate'}
             onManageMembers={(r) => setModal({ type: 'members', room: r })}
           />
