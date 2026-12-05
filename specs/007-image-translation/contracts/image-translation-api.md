@@ -113,7 +113,7 @@ Frontend tải bằng `fetch` có header `Authorization`, rồi gán `URL.create
 ```
 `target_lang` không bắt buộc: mặc định là `preferred_lang` của người gọi. Nếu `preferred_lang` không thuộc `vi`/`en`/`ja` thì trả 400 `VALIDATION_ERROR`.
 
-Xử lý: kiểm tra thành viên phòng → kiểm tra hạn → hạn mức `rl:img:user` → đặt trước ngân sách → gọi AI với `tier: "vip"`, `room_id = conversation_id`, `cache_ttl_seconds = max(60, expires_at − now)` → ghi `LlmUsageLog(task=IMAGE_TRANSLATE)`.
+Xử lý: kiểm tra thành viên phòng → kiểm tra hạn → hạn mức `rl:img:user` → đặt trước ngân sách → gọi AI với `tier: "vip"`, `room_id = conversation_id`, `message_id` = id tin ảnh, `cache_ttl_seconds = max(60, expires_at − now)` → ghi `LlmUsageLog(task=IMAGE_TRANSLATE)`. Client nhận `image_translation` của phản hồi nội bộ (không có `usage`).
 
 **200 OK** — `ImageTranslationResult` (bỏ `usage`):
 ```json
@@ -197,7 +197,7 @@ Xử lý: kiểm tra thành viên phòng → kiểm tra hạn → hạn mức `r
 | `target_lang` | ✔ | `vi`/`en`/`ja` (ngôn ngữ ưu tiên đã đồng bộ) |
 | `platform` | | `messenger`/`zalo`/`discord`/`telegram`/`web` (mặc định `web`) |
 
-Xử lý giống §3, nhưng `room_id = null`, `cache_ttl_seconds = 1800`, `LlmUsageLog.message_id = null`.
+Xử lý giống §3, nhưng `room_id = ext:{user_id}`, `message_id` = UUID mới, `cache_ttl_seconds = 1800`, `LlmUsageLog.message_id = null`.
 
 **200 OK**: `ImageTranslationResult` với `tier: "vip"`. **Lỗi**: như bảng chung (trừ 403 `FORBIDDEN`/404/410).
 
@@ -207,7 +207,7 @@ Xử lý giống §3, nhưng `room_id = null`, `cache_ttl_seconds = 1800`, `LlmU
 
 `POST /extension/guest/translate-image` — `@Public()`, `multipart/form-data`, header `X-LC-Install-Id`
 
-Trường form giống §4. Xử lý: hạn mức `rl:img:guest:{install_id}` (3/phút) → gọi AI với `tier: "guest"`, `cache_ttl_seconds = 1800`. Không đặt ngân sách và không ghi `LlmUsageLog`. Vẫn chịu `ThrottlerGuard` mặc định 60 yêu cầu/phút/IP.
+Trường form giống §4. Xử lý: hạn mức `rl:img:guest:{install_id}` (3/phút) → gọi AI với `tier: "guest"`, `room_id = ext:guest:{install_id}`, `sender_id = "guest"`, `cache_ttl_seconds = 1800`. Không đặt ngân sách và không ghi `LlmUsageLog`. Vẫn chịu `ThrottlerGuard` mặc định 60 yêu cầu/phút/IP.
 
 **200 OK**: `ImageTranslationResult` với `tier: "guest"`. Mọi đoạn cần dịch có `source: "free_mt"` (hoặc `cache`), và không có Glossary.
 

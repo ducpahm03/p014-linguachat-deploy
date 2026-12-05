@@ -97,17 +97,24 @@ Không đổi schema. Mỗi lần dịch ảnh có chi phí thì ghi 1 dòng: `t
 
 Đây là nguồn sự thật của [contracts/ai-bridge-image.md](./contracts/ai-bridge-image.md). Kiểu TypeScript trong `ai-bridge.client.ts` phải khớp 1–1.
 
-### 2.1 `ImageTranslateRequest`
+### 2.1 `ImageTranslateRequest(UnifiedMessageEvent)`
+
+Kế thừa `UnifiedMessageEvent` (constitution §III, research R15), theo tiền lệ `InternalWritingAssistRequest`.
 
 | Trường | Kiểu | Kiểm tra | Ghi chú |
 |---|---|---|---|
-| `request_id` | `str` | UUID | Chỉ dùng trong log |
-| `platform` | `Literal["webapp","chrome_extension","extension_zalo","extension_messenger","extension_discord"]` | | |
+| `platform` | `Literal["webapp","chrome_extension","extension_zalo","extension_messenger","extension_discord"]` | | Ghi đè để có thêm `extension_discord` |
+| `trigger_mode` | `Literal["image_translate"]` | | |
+| `input_type` | `Literal["image"]` | | Ghi đè `Literal["text"]` của lớp cha |
+| `room_id` | `str` | | Web chat: `conversation_id`; Extension VIP: `ext:{user_id}`; Guest: `ext:guest:{install_id}` |
+| `message_id` | `str` | | Web chat: id tin ảnh; Extension: UUID mới. Dùng làm mã yêu cầu trong log |
+| `sender_id`, `sender_name` | `str` | | Người yêu cầu dịch (Guest: `guest` / `Guest`) |
+| `raw_content` | `str` | `0..5000` ký tự | Chú thích của tin ảnh, hoặc `""` |
+| `target_langs` | `list[Literal["vi","en","ja"]]` | **đúng 1 phần tử** | FR-006, FR-007 |
+| `recent_messages` | `list[str]` | phải rỗng | Ngữ cảnh lấy từ chính các đoạn trong ảnh (FR-009) |
 | `tier` | `Literal["vip","guest"]` | | `guest` → không LLM, không Glossary (FR-016) |
-| `image_base64` | `str` | decode được; sau decode `≤ 5_242_880` byte | FR-019 |
+| `image_base64` | `str` | decode được; sau decode `1..5_242_880` byte | FR-019 |
 | `mime_type` | `Literal["image/jpeg","image/png","image/webp"]` | phải khớp nội dung Pillow đọc ra | FR-002 |
-| `target_lang` | `Literal["vi","en","ja"]` | | FR-006, FR-007 |
-| `room_id` | `str \| None` | | Web chat: `conversation_id`; Extension: `null` |
 | `cache_ttl_seconds` | `int` | `60 ≤ x ≤ 2_592_000` (30 ngày) | R10 |
 
 ### 2.2 `BoundingBox`
@@ -149,6 +156,17 @@ Không đổi schema. Mỗi lần dịch ảnh có chi phí thì ghi 1 dòng: `t
 | `latency_ms` | `int` | |
 | `usage` | `ImageUsage \| None` | `{provider, model, input_tokens, output_tokens, cost_usd}`, cộng dồn cả ảnh |
 
+### 2.4b `InternalImageTranslationResponse(UnifiedTranslationResult)`
+
+Phản hồi của `/internal/v1/translate-image`, kế thừa `UnifiedTranslationResult` (research R15):
+
+| Trường | Giá trị |
+|---|---|
+| `message_id` | Lấy từ yêu cầu |
+| `detected_lang` | Ngôn ngữ nguồn chiếm đa số trong các đoạn, hoặc `und` khi không có chữ |
+| `translations` | `[]` nếu không có đoạn nào được dịch; nếu có thì **1** `UnifiedTranslationItem` tóm tắt: `target_lang`, `translated_text` = bản dịch các đoạn nối bằng `\n` theo thứ tự đọc (đoạn không cần dịch giữ chữ gốc), `engine`/`source` = `CACHE`/`cache` nếu `cached`, `LLM`/`llm` nếu có đoạn dịch bằng LLM hoặc mock, còn lại `MT_FALLBACK`/`fallback`; `status` = `OK`, hoặc `FALLBACK` nếu có đoạn fallback, hoặc `FAILED` nếu mọi đoạn cần dịch đều lỗi; `usage` = `usage` của ảnh |
+| `image_translation` | `ImageTranslationResult` đầy đủ (bảng §2.4) |
+
 **Quy tắc suy ra `status`**:
 1. OCR không khả dụng → `OCR_UNAVAILABLE` (Python trả HTTP 503, NestJS chuyển tiếp).
 2. `total_blocks == 0` → `NO_TEXT`.
@@ -158,7 +176,7 @@ Không đổi schema. Mỗi lần dịch ảnh có chi phí thì ghi 1 dòng: `t
 
 ### 2.5 Trạng thái trong graph (`ImageTranslationState`, TypedDict)
 
-`request`, `image` (Pillow, đã tiền xử lý), `ocr_blocks`, `masked_by_index: dict[int,str]`, `pii_maps: dict[int,dict]`, `safety_by_index`, `glossary_by_lang`, `translations_by_index`, `failed_indices: list[int]`, `usage`, `start_time`. Graph không lưu ảnh ra ngoài phạm vi một lần gọi.
+`request` (`ImageTranslateRequest`), `image` (Pillow, đã tiền xử lý), `ocr_blocks`, `masked_by_index: dict[int,str]`, `pii_maps: dict[int,dict]`, `safety_by_index`, `glossary_by_lang`, `translations_by_index`, `failed_indices: list[int]`, `usage`, `start_time`. Graph không lưu ảnh ra ngoài phạm vi một lần gọi.
 
 ---
 

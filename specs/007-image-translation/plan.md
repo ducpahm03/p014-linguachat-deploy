@@ -34,7 +34,7 @@ Hướng kỹ thuật (chi tiết và lý do ở [research.md](./research.md)):
 
 **Project Type**: Monorepo web app 4 thành phần (AI microservice, API gateway, SPA, browser extension).
 
-**Performance Goals**: P95 từ lúc bấm "Dịch ảnh" đến kết quả đầy đủ `≤ 5s` (FR-019). Ngân sách nội bộ dự kiến: tải lên và kiểm tra `≤ 0.5s`, OCR `≤ 2.5s`, dịch theo lô `≤ 2.0s` (timeout LLM rồi chuyển fallback). Kết quả đã cache `< 1s` (SC-003).
+**Performance Goals**: P95 từ lúc bấm "Dịch ảnh" đến kết quả đầy đủ `≤ 5s` (FR-019). Ngân sách nội bộ dự kiến: tải lên và kiểm tra `≤ 0.5s`, OCR `≤ 2.5s`, dịch theo lô `≤ 1.5s` (timeout LLM `LLM_TIMEOUT_SECONDS` theo constitution §II, rồi chuyển fallback). Kết quả đã cache `< 1s` (SC-003).
 
 **Constraints**: Ảnh JPEG/PNG/WebP `≤ 5 MB`; `≤ 50` đoạn/ảnh; tin cậy thấp `< 0.6`; chi phí `≤ $0.02/ảnh` (FR-019). Không gửi PII ở dạng rõ ra ngoài; không ghi ảnh hay chữ gốc vào log (FR-017, FR-018). RAM của AI Service `< 512 MB`.
 
@@ -48,9 +48,9 @@ Hướng kỹ thuật (chi tiết và lý do ở [research.md](./research.md)):
 
 | Nguyên tắc | Trước Phase 0 | Sau Phase 1 | Ghi chú |
 |---|---|---|---|
-| **§I** Ngưỡng nghiệp vụ lấy từ spec | ✅ | ✅ | Mọi ngưỡng (`5 MB`, `50` đoạn, `0.6`, P95 `5s`, `10`/`3` ảnh/phút, `$0.02`, TTL theo `expires_at`/`30 phút`) đã chốt trong Clarifications của spec. Ngân sách con (OCR `2.5s`, LLM `2.0s`) là phân bổ kỹ thuật **bên trong** P95 `5s`, không phải ngưỡng nghiệp vụ mới. Kích thước thu nhỏ phía client (`2048px`) là tối ưu kỹ thuật, không đổi giới hạn `5 MB`. Hằng số trong code sẽ chú thích trỏ về FR tương ứng. |
-| **§II** Test trước & fallback tường minh | ✅ | ✅ | Mỗi Given/When/Then có test tương ứng (danh sách ở [quickstart.md](./quickstart.md)). LLM lỗi hoặc quá `2.0s` thì từng đoạn chuyển sang `fallback_mt`, gắn `source: "fallback"`, `status: "FALLBACK"`. OCR không khả dụng thì trả `503 OCR_UNAVAILABLE` rõ ràng, không bao giờ trả 500 trống. |
-| **§III** Hợp đồng trước tích hợp | ✅ | ✅ | [contracts/image-translation-api.md](./contracts/image-translation-api.md) (client ↔ NestJS) và [contracts/ai-bridge-image.md](./contracts/ai-bridge-image.md) (NestJS ↔ Python) có endpoint, schema, mã lỗi và hành vi khi lỗi. `ImageTranslationResult` là kết quả dùng chung cho web chat và Extension (FR-023). |
+| **§I** Ngưỡng nghiệp vụ lấy từ spec | ✅ | ✅ | Mọi ngưỡng (`5 MB`, `50` đoạn, `0.6`, P95 `5s`, `10`/`3` ảnh/phút, `$0.02`, TTL theo `expires_at`/`30 phút`) đã chốt trong Clarifications của spec. Ngân sách con (OCR `2.5s`; LLM `1.5s` lấy đúng từ constitution §II) là phân bổ kỹ thuật **bên trong** P95 `5s`, không phải ngưỡng nghiệp vụ mới. Kích thước thu nhỏ phía client (`2048px`) là tối ưu kỹ thuật, không đổi giới hạn `5 MB`. Hằng số trong code sẽ chú thích trỏ về FR tương ứng. |
+| **§II** Test trước & fallback tường minh | ✅ | ✅ | Mỗi Given/When/Then có test tương ứng (danh sách ở [quickstart.md](./quickstart.md)). LLM lỗi hoặc quá `1.5s` (`llm_timeout_seconds`, constitution §II) thì từng đoạn chuyển sang `fallback_mt`, gắn `source: "fallback"`, `status: "FALLBACK"`. OCR không khả dụng thì trả `503 OCR_UNAVAILABLE` rõ ràng, không bao giờ trả 500 trống. |
+| **§III** Hợp đồng trước tích hợp | ✅ | ✅ | [contracts/image-translation-api.md](./contracts/image-translation-api.md) (client ↔ NestJS) và [contracts/ai-bridge-image.md](./contracts/ai-bridge-image.md) (NestJS ↔ Python) có endpoint, schema, mã lỗi và hành vi khi lỗi. Yêu cầu nội bộ `ImageTranslateRequest` kế thừa `UnifiedMessageEvent` (`input_type: "image"`, `trigger_mode: "image_translate"`) và phản hồi `InternalImageTranslationResponse` kế thừa `UnifiedTranslationResult` + trường `image_translation`, theo tiền lệ `InternalWritingAssistRequest` của 005. `ImageTranslationResult` là kết quả dùng chung cho web chat và Extension (FR-023). |
 | **§IV** Bảo mật & Ephemeral | ✅ | ✅ | Không có secret mới. Ảnh web chat hết hạn cùng tin nhắn, cache Extension TTL `1800s`. PII che theo từng đoạn. Log chỉ có siêu dữ liệu. Kiểm tra đầu vào bằng DTO + magic bytes (NestJS) và Pydantic + Pillow `MAX_IMAGE_PIXELS` (Python). Extension không xin `<all_urls>`. |
 | **§V** Đơn giản & ranh giới monorepo | ⚠️ | ✅ (có giải trình) | Thêm phụ thuộc hệ thống Tesseract và lưu ảnh bằng BYTEA, ghi ở Complexity Tracking. Mỗi tầng chỉ sửa trong ranh giới của mình: `[AI]` `src/`, `eval/`; `[BE]` `backend/`; `[FE]` `frontend/`; `[FS]` `extension/`, `Dockerfile`, `render.yaml`. |
 | **§VI** Cộng tác qua Issues & PR | ✅ | ✅ | `tasks.md` (bước sau) sẽ gắn nhãn `[AI]`/`[BE]`/`[FE]`/`[FS]` và nhánh `007-image-translation/<Txxx>-*`. Không push thẳng `main`. |
@@ -84,7 +84,7 @@ specs/007-image-translation/
 src/                                          # [AI] Python AI Service
 ├── config.py                                 # + OCR_ENGINE, IMAGE_* (ngân sách thời gian, max pixels, fixture path)
 ├── api/internal_routes.py                    # + POST /internal/v1/translate-image
-├── models/image_schemas.py                   # [MỚI] ImageTranslateRequest, ImageTranslationResult, TextBlock...
+├── models/image_schemas.py                   # [MỚI] ImageTranslateRequest(UnifiedMessageEvent), InternalImageTranslationResponse(UnifiedTranslationResult), ImageTranslationResult, TextBlock...
 ├── services/
 │   ├── ocr/
 │   │   ├── __init__.py                       # [MỚI] cổng OcrEngine + get_ocr_engine() theo OCR_ENGINE
@@ -163,7 +163,7 @@ Python /internal/v1/translate-image → image_cache (hit? trả ngay) → inflig
       ocr (preprocess → OSD → Tesseract → gom đoạn → cắt 50)
       → guardrail_and_filter (detect_language / đoạn, mask PII / đoạn, safety / đoạn, bỏ đoạn đúng ngôn ngữ đích)
       → retrieve_glossary (VIP; Guest bỏ qua)
-      → translate_blocks (VIP: 1 lần gọi LLM, timeout 2.0s | Guest: free_mt)
+      → translate_blocks (VIP: 1 lần gọi LLM, timeout 1.5s | Guest: free_mt)
       → fallback_mt (đoạn lỗi / thiếu)  → finalize (unmask, gắn nguồn, đếm, usage)
    → ghi cache (TTL do NestJS truyền) → ImageTranslationResult
 ```

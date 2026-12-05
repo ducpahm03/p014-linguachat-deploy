@@ -117,11 +117,11 @@ Khi dịch vụ AI chính chậm hoặc lỗi, việc dịch ảnh vẫn phải 
 
 - **FR-005**: Hệ thống MUST phát hiện các đoạn chữ trong ảnh. Với mỗi đoạn, hệ thống MUST trả về: chữ gốc, ngôn ngữ nguồn nhận diện được, vị trí đoạn chữ trong ảnh (tính theo tỉ lệ so với kích thước ảnh để hiển thị đúng ở mọi kích thước) và mức độ tin cậy của việc nhận dạng.
 - **FR-006**: Hệ thống MUST nhận dạng được chữ ở tối thiểu các ngôn ngữ mà sản phẩm đang hỗ trợ: Tiếng Việt (`vi`), Tiếng Anh (`en`), Tiếng Nhật (`ja`).
-- **FR-007**: Mỗi đoạn chữ MUST được dịch sang ngôn ngữ đích là ngôn ngữ ưu tiên của người yêu cầu, qua đúng quy trình dịch đang dùng cho tin nhắn chữ: nhận diện ngôn ngữ, áp dụng Glossary của tổ chức (với web chat là tổ chức của phòng; với Extension là tổ chức của tài khoản đã đăng nhập), dịch và kiểm tra bản dịch.
+- **FR-007**: Mỗi đoạn chữ MUST được dịch sang ngôn ngữ đích là ngôn ngữ ưu tiên của người yêu cầu, qua đúng quy trình dịch đang dùng cho tin nhắn chữ: nhận diện ngôn ngữ, áp dụng Glossary đang hoạt động (cùng phạm vi Glossary đang áp dụng cho tin nhắn chữ), dịch và kiểm tra bản dịch.
 - **FR-008**: Đoạn chữ đã ở đúng ngôn ngữ đích MUST được giữ nguyên và đánh dấu "không cần dịch". Đoạn có độ tin cậy nhận dạng dưới ngưỡng tại FR-019 MUST được gắn nhãn "độ tin cậy thấp".
 - **FR-009**: Khi dịch các đoạn chữ của cùng một ảnh, hệ thống MUST đưa các đoạn lân cận vào làm ngữ cảnh để bản dịch nhất quán. Thứ tự đọc của các đoạn MUST theo bố cục tự nhiên của ảnh: trên xuống dưới, theo chiều đọc của ngôn ngữ.
 - **FR-010**: Hệ thống MUST dùng lại kết quả nhận dạng chữ của cùng một ảnh (xác định theo nội dung ảnh) cho mọi ngôn ngữ đích, và dùng lại bản dịch đã có của cùng ảnh và cùng ngôn ngữ đích, trong thời hạn lưu tạm: với ảnh web chat là thời hạn tại FR-003; với ảnh từ Extension là `30 phút` (TTL mặc định của constitution, nguyên tắc IV).
-- **FR-011**: Mỗi kết quả dịch ảnh MUST ghi rõ nguồn dịch của từng đoạn (`AI`, `fallback`, `free_mt`, `cache`, hoặc `mock` ở chế độ thử) và tổng số đoạn phát hiện được so với số đoạn đã dịch.
+- **FR-011**: Mỗi kết quả dịch ảnh MUST ghi rõ nguồn dịch của từng đoạn (`llm` = dịch bằng AI, `fallback`, `free_mt`, `cache`, hoặc `mock` ở chế độ thử) và tổng số đoạn phát hiện được so với số đoạn đã dịch.
 
 **Hiển thị kết quả**
 
@@ -185,5 +185,6 @@ Khi dịch vụ AI chính chậm hoặc lỗi, việc dịch ảnh vẫn phải 
 - Quy trình dịch, Glossary, cơ chế che PII, bộ lọc an toàn, nguồn dịch dự phòng và cơ chế đăng nhập/đồng bộ phiên của Extension đã có từ các feature 001–006 và được dùng lại, không xây mới.
 - Hạn mức tần suất áp dụng theo tài khoản (VIP) hoặc theo trình duyệt (Guest), theo FR-019.
 - Ngoài phạm vi phiên bản này: dịch chữ trong video và ảnh động (ngoài khung hình đầu), dịch tự động mọi ảnh mà người dùng không bấm yêu cầu, tạo lại ảnh mới với chữ đã thay thế (chỉ hiển thị lớp chồng lên ảnh), chỉnh sửa tay bản dịch ảnh (HITL) và Discord Bot (`004-discord-bot`).
+- Backend hiện chưa có chức năng xóa tin nhắn trước hạn, nên tin ảnh chỉ mất khi hết hạn và cache kết quả dịch hết hạn cùng lúc. Nếu sau này thêm chức năng xóa tin, phải xóa cả cache của ảnh đó.
 - Chữ viết tay được cố gắng xử lý nhưng không nằm trong cam kết độ chính xác tại SC-001.
 - Ảnh được gửi qua kết nối đã mã hóa. Ảnh lấy từ trang web qua Extension chỉ dùng để dịch theo yêu cầu, không lưu lại sau khi trả kết quả ngoài thời hạn lưu tạm tại FR-010.

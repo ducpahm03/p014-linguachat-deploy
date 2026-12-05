@@ -14,17 +14,24 @@ Nguồn sự thật của schema là Pydantic `src/models/image_schemas.py` ([da
 
 **Timeout phía NestJS**: `8000ms` cho riêng lời gọi này (`translateImage`). Giá trị này lớn hơn P95 `5s` để AI Service kịp tự chuyển sang fallback và trả `PARTIAL`, thay vì NestJS cắt ngang. Hết timeout thì NestJS trả `503 OCR_UNAVAILABLE`.
 
-### Request — `ImageTranslateRequest`
+### Request — `ImageTranslateRequest` (kế thừa `UnifiedMessageEvent`)
 
 ```json
 {
-  "request_id": "0c7b2a7e-3f1d-4a55-9d0e-6a1f6c2b9e11",
   "platform": "webapp",
+  "trigger_mode": "image_translate",
+  "room_id": "a2b6…",
+  "message_id": "6f1c…",
+  "sender_id": "u2",
+  "sender_name": "Kenji",
+  "input_type": "image",
+  "raw_content": "Báo giá tháng 12",
+  "target_langs": ["ja"],
+  "recent_messages": [],
+  "callback_url": "",
   "tier": "vip",
   "image_base64": "UklGRl…",
   "mime_type": "image/webp",
-  "target_lang": "ja",
-  "room_id": "a2b6…",
   "cache_ttl_seconds": 2591000
 }
 ```
@@ -32,21 +39,42 @@ Nguồn sự thật của schema là Pydantic `src/models/image_schemas.py` ([da
 | Trường | Ràng buộc |
 |---|---|
 | `platform` | `webapp` \| `chrome_extension` \| `extension_zalo` \| `extension_messenger` \| `extension_discord` |
+| `trigger_mode` | `image_translate` |
+| `input_type` | `image` |
+| `room_id` | Web chat: `conversation_id`; Extension VIP: `ext:{user_id}`; Guest: `ext:guest:{install_id}` |
+| `message_id` | Web chat: id tin ảnh; Extension: UUID mới (dùng làm mã yêu cầu trong log) |
+| `raw_content` | Chú thích hoặc `""` (`0..5000` ký tự) |
+| `target_langs` | Đúng 1 phần tử trong `vi` \| `en` \| `ja` |
+| `recent_messages` | Phải là `[]` |
 | `tier` | `vip` \| `guest` |
 | `image_base64` | base64 chuẩn (không có tiền tố `data:`); sau decode `1..5_242_880` byte |
 | `mime_type` | `image/jpeg` \| `image/png` \| `image/webp`; phải khớp định dạng Pillow nhận ra |
-| `target_lang` | `vi` \| `en` \| `ja` |
-| `room_id` | chuỗi hoặc `null` |
 | `cache_ttl_seconds` | `60..2_592_000` |
 
-### Response 200 — `ImageTranslationResult`
-
-Giống ví dụ tại [image-translation-api.md §3](./image-translation-api.md#3-dịch-ảnh-trong-web-chat), **kèm** trường `usage` (NestJS dùng để ghi `LlmUsageLog` rồi bỏ đi trước khi trả client):
+### Response 200 — `InternalImageTranslationResponse` (kế thừa `UnifiedTranslationResult`)
 
 ```json
-"usage": { "provider": "google", "model": "gemini-3.5-flash-lite", "input_tokens": 612, "output_tokens": 188, "cost_usd": 0.00031 }
+{
+  "message_id": "6f1c…",
+  "detected_lang": "vi",
+  "translations": [
+    {
+      "target_lang": "ja",
+      "translated_text": "VF8 シャシー見積書\n連絡先: 0912 345 678\n合計: 1,250 USD",
+      "engine": "LLM",
+      "source": "llm",
+      "model_name": "gemini-3.5-flash-lite",
+      "latency_ms": 2870,
+      "status": "FALLBACK",
+      "glossary_term_ids": ["t-42"],
+      "usage": { "provider": "google", "input_tokens": 612, "output_tokens": 188, "cost_usd": 0.00031 }
+    }
+  ],
+  "image_translation": { "…": "ImageTranslationResult, xem image-translation-api.md §3, kèm trường usage" }
+}
 ```
-`usage` = `null` khi `tier = "guest"`, khi trả từ cache, hoặc khi không có đoạn nào cần dịch.
+
+Cách điền `translations[]` theo [data-model.md §2.4b](../data-model.md). Trong `image_translation`, trường `usage` = `{provider, model, input_tokens, output_tokens, cost_usd}` (NestJS dùng để ghi `LlmUsageLog` rồi bỏ đi trước khi trả client). `usage` = `null` khi `tier = "guest"`, khi trả từ cache, hoặc khi không có đoạn nào cần dịch.
 
 ### Lỗi
 
@@ -65,9 +93,9 @@ Thân lỗi của FastAPI: `{"detail": {"code": "INVALID_IMAGE", "message": "…
 1. **Cache**: Nếu có `img:tr:v1:{sha256}:{target_lang}:{tier}` thì trả ngay với `cached: true`. Nếu chỉ có `img:ocr:v1:{sha256}` thì bỏ qua OCR và chạy tiếp từ bước guardrail.
 2. **Gộp yêu cầu trùng**: Các yêu cầu cùng khóa dịch đến trong lúc một yêu cầu đang chạy sẽ chờ cùng một `Future` và nhận cùng kết quả.
 3. **Guest** (`tier = "guest"`): không gọi `retrieve_glossary_terms`, không gọi LLM. Mọi đoạn cần dịch đi qua `call_fallback_mt` và mang `source: "free_mt"`. PII vẫn được che trước khi gọi.
-4. **VIP**: dịch tất cả đoạn cần dịch trong **1** lần gọi LLM, timeout `IMAGE_LLM_TIMEOUT_SECONDS` (mặc định `2.0`). Đoạn thiếu, sai chỉ số hoặc rỗng → `call_fallback_mt` cho từng đoạn → `source: "fallback"`, `status: "FALLBACK"`. Fallback cũng lỗi → `status: "FAILED"`, `translated_text: null`.
+4. **VIP**: dịch tất cả đoạn cần dịch trong **1** lần gọi LLM, timeout `LLM_TIMEOUT_SECONDS` (mặc định `1.5`, constitution §II). Đoạn thiếu, sai chỉ số hoặc rỗng → `call_fallback_mt` cho từng đoạn → `source: "fallback"`, `status: "FALLBACK"`. Fallback cũng lỗi → `status: "FAILED"`, `translated_text: null`.
 5. **Giới hạn**: OCR có thể phát hiện M đoạn, nhưng chỉ 50 đoạn đầu theo thứ tự đọc được xử lý; khi đó `truncated = M > 50`.
-6. **Ghi log**: chỉ được ghi `request_id`, `image_sha256[:12]`, `size_bytes`, `width×height`, `total_blocks`, `tier`, nguồn theo đoạn (đếm), `latency_ms`, `cost_usd`. **Cấm** ghi `image_base64`, `original_text`, `translated_text`.
+6. **Ghi log**: chỉ được ghi `message_id`, `image_sha256[:12]`, `size_bytes`, `width×height`, `total_blocks`, `tier`, nguồn theo đoạn (đếm), `latency_ms`, `cost_usd`. **Cấm** ghi `image_base64`, `original_text`, `translated_text`.
 7. **Chế độ thử**: với `OCR_ENGINE=fixture`, `ocr_engine = "fixture"`. Khi bật mock LLM thì `source = "mock"`.
 
 ---
@@ -79,14 +107,14 @@ export type ImageTier = 'vip' | 'guest';
 export type ImageBlockSource = 'llm' | 'fallback' | 'free_mt' | 'cache' | 'mock' | 'none';
 export type ImageResultStatus = 'OK' | 'PARTIAL' | 'NO_TEXT' | 'ALREADY_TARGET_LANG' | 'OCR_UNAVAILABLE';
 
-export interface ImageTranslateRequest {
-  request_id: string;
+export interface ImageTranslateRequest extends Omit<UnifiedMessageEvent, 'platform' | 'input_type' | 'trigger_mode' | 'target_langs'> {
   platform: 'webapp' | 'chrome_extension' | 'extension_zalo' | 'extension_messenger' | 'extension_discord';
+  trigger_mode: 'image_translate';
+  input_type: 'image';
+  target_langs: ['vi' | 'en' | 'ja'];
   tier: ImageTier;
   image_base64: string;
   mime_type: 'image/jpeg' | 'image/png' | 'image/webp';
-  target_lang: 'vi' | 'en' | 'ja';
-  room_id: string | null;
   cache_ttl_seconds: number;
 }
 
@@ -121,6 +149,10 @@ export interface ImageTranslationResult {
   blocks: ImageTextBlock[];
   usage: { provider: string; model: string; input_tokens: number; output_tokens: number; cost_usd: number } | null;
 }
+
+export interface InternalImageTranslationResponse extends UnifiedTranslationResult {
+  image_translation: ImageTranslationResult;
+}
 ```
 
 ---
@@ -132,7 +164,6 @@ export interface ImageTranslationResult {
 | `OCR_ENGINE` | `auto` | `auto` \| `tesseract` \| `fixture` \| `none` (R11) |
 | `TESSERACT_CMD` | `tesseract` | Đường dẫn binary (Windows dev có thể trỏ tới `C:\Program Files\Tesseract-OCR\tesseract.exe`) |
 | `IMAGE_OCR_TIMEOUT_SECONDS` | `2.5` | Ngân sách OCR trong P95 `5s` |
-| `IMAGE_LLM_TIMEOUT_SECONDS` | `2.0` | Ngân sách dịch theo lô trước khi chuyển fallback |
 | `IMAGE_MAX_SIDE_PX` | `2000` | Thu nhỏ cạnh dài trước OCR |
 | `IMAGE_MAX_PIXELS` | `40000000` | Chặn decompression bomb (Pillow) |
 | `IMAGE_MAX_BLOCKS` | `50` | FR-019 |
